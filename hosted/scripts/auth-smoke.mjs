@@ -116,34 +116,37 @@ try {
     assert.equal(location.hash, '#join=smoke')
   }
 
-  const mac = client()
-  const start = await mac('/api/auth/device/code', { json: { client_id: 'arrowclip-mac' } })
-  assert.equal(start.status, 200)
-  assert.equal(start.headers.get('Cache-Control'), 'no-store')
-  const device = await start.json()
-  devices.push(device.device_code)
-  assert.equal(device.expires_in, 600)
-  assert.equal(new URL(device.verification_uri_complete).searchParams.get('user_code'), device.user_code)
-  const approval = { json: { userCode: device.user_code } }
-  const exchange = { json: {
-    grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: device.device_code, client_id: 'arrowclip-mac',
-  } }
-  assert.equal((await anonymous('/api/auth/device/approve', approval)).status, 401)
-  assert.equal((await browser('/api/auth/device/approve', { ...approval, appOrigin: 'https://example.test' })).status, 403)
-  assert.equal((await (await mac('/api/auth/device/token', exchange)).json()).error, 'authorization_pending')
-  assert.deepEqual(await (await browser('/api/auth/device/approve', approval)).json(), { success: true })
-  await delay(device.interval * 1000)
-  const results = await Promise.all([mac('/api/auth/device/token', exchange), mac('/api/auth/device/token', exchange)])
-  assert.deepEqual(results.map(result => result.status).sort(), [200, 400])
-  const { access_token: token } = await results.find(result => result.ok).json()
-  assert.equal((await mac('/api/auth/device/token', exchange)).status, 400)
-  assert.equal((await mac('/api/workspaces', { token: token.split('.')[0] })).status, 401)
-  assert.equal((await mac('/api/workspaces', { token })).status, 200)
-  assert.equal((await (await mac('/api/auth/get-session', { token })).json()).user.id, run)
-  assert.equal((await mac('/api/auth/sign-out', { token, json: {} })).status, 200)
-  assert.equal((await mac('/api/workspaces', { token })).status, 401)
-  assert.equal((await browser('/api/workspaces')).status, 200)
-  console.log('Google signup, account linking, and Mac authorization passed.')
+  for (const platform of ['mac', 'windows']) {
+    const desktop = client()
+    const start = await desktop('/api/auth/device/code', { json: { client_id: `arrowclip-${platform}` } })
+    assert.equal(start.status, 200)
+    assert.equal(start.headers.get('Cache-Control'), 'no-store')
+    const device = await start.json()
+    devices.push(device.device_code)
+    assert.equal(device.expires_in, 600)
+    assert.equal(new URL(device.verification_uri_complete).searchParams.get('user_code'), device.user_code)
+    assert.equal(new URL(device.verification_uri_complete).searchParams.get('platform'), platform === 'windows' ? 'windows' : null)
+    const approval = { json: { userCode: device.user_code } }
+    const exchange = { json: {
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: device.device_code, client_id: `arrowclip-${platform}`,
+    } }
+    assert.equal((await anonymous('/api/auth/device/approve', approval)).status, 401)
+    assert.equal((await browser('/api/auth/device/approve', { ...approval, appOrigin: 'https://example.test' })).status, 403)
+    assert.equal((await (await desktop('/api/auth/device/token', exchange)).json()).error, 'authorization_pending')
+    assert.deepEqual(await (await browser('/api/auth/device/approve', approval)).json(), { success: true })
+    await delay(device.interval * 1000)
+    const results = await Promise.all([desktop('/api/auth/device/token', exchange), desktop('/api/auth/device/token', exchange)])
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 400])
+    const { access_token: token } = await results.find(result => result.ok).json()
+    assert.equal((await desktop('/api/auth/device/token', exchange)).status, 400)
+    assert.equal((await desktop('/api/workspaces', { token: token.split('.')[0] })).status, 401)
+    assert.equal((await desktop('/api/workspaces', { token })).status, 200)
+    assert.equal((await (await desktop('/api/auth/get-session', { token })).json()).user.id, run)
+    assert.equal((await desktop('/api/auth/sign-out', { token, json: {} })).status, 200)
+    assert.equal((await desktop('/api/workspaces', { token })).status, 401)
+    assert.equal((await browser('/api/workspaces')).status, 200)
+  }
+  console.log('Google signup, account linking, and Mac and Windows authorization passed.')
 } finally {
   await db.query('delete from "deviceCode" where "deviceCode" = any($1)', [devices])
   await db.query('delete from "user" where email = any($1)', [[pilot, creator, workspace, unverified, outsideGoogle]])
