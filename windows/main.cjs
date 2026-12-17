@@ -9,6 +9,19 @@ const { createRecording, savedRecording } = require('./recording-files.cjs');
 
 const settings = { microphone: true, webcam: true };
 const shortcuts = { recording: 'Alt+Shift+A', drawing: 'Alt+Shift+D' };
+const workspace = require('./hosted.cjs').hosted(require('electron'));
+let sharing = false;
+async function shareLast() {
+  if (sharing || !latest?.video) return;
+  sharing = true;
+  updateTray();
+  try {
+    if (await workspace.share(latest.video)) notify('Viewing link copied.');
+  } finally {
+    sharing = false;
+    updateTray();
+  }
+}
 let tray;
 let root;
 let active;
@@ -77,10 +90,15 @@ function updateTray() {
     { type: 'separator' },
     { label: 'Copy Last Video', enabled: Boolean(latest?.video),
       click: () => copyFile(latest.video).catch(report) },
+    { label: sharing ? 'Sharing…' : 'Copy Share Link…', enabled: Boolean(latest?.video) && !sharing,
+      click: () => shareLast().catch(report) },
+    { label: 'Open Workspace', click: () => shell.openExternal('https://arrowclip.com/app/').catch(report) },
+    { label: 'Sign Out of Workspace', enabled: !sharing, click: () => workspace.signOut().catch(report) },
     { label: 'Copy Last Audio', enabled: Boolean(latest?.audio),
       click: () => copyFile(latest.audio).catch(report) },
     { label: 'Open Recordings Folder', click: () => openRecordings().catch(report) },
     { type: 'separator' },
+    { label: 'Check for Updates…', click: () => shell.openExternal('https://github.com/acwints/chalk/releases/latest').catch(report) },
     { label: 'Quit Arrowclip', click: () => app.quit() },
   ]));
 }

@@ -4,7 +4,7 @@ An open-source screen recorder with on-screen drawing and live captions on macOS
 
 ## Arrowclip Hosted
 
-The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac, choose **Copy Share Link…** from the Arrowclip menu after recording. Sign in, choose a workspace, and confirm the upload. Arrowclip copies the unlisted viewing link when it is ready. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
+The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac or Windows 0.4.0, choose **Copy Share Link…** from the Arrowclip menu after recording. Sign in, choose a workspace, and confirm the upload. Arrowclip copies the unlisted viewing link when it is ready. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
 
 [Open Hosted Workspace](https://arrowclip.com/app/) · [Run Hosted Locally](hosted/README.md) · [Product Plan](HOSTED_PLAN.md)
 
@@ -29,7 +29,7 @@ npm --prefix windows run smoke
 npm --prefix windows run package
 ```
 
-The portable build is in `dist/Arrowclip-win32-x64`. Release builds are unsigned.
+The local portable build is in `dist/Arrowclip-win32-x64`. The release signing workflow requires a configured Microsoft Artifact Signing identity.
 
 ## macOS
 
@@ -104,7 +104,7 @@ Arrowclip does not need Accessibility or Input Monitoring.
 
 ## Privacy
 
-Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. The Mac share action sends the recording only after you confirm, and keeps the local copy. From the browser, you can separately choose to upload a transcript with your video.
+Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. Desktop sharing sends the recording only after you confirm, and keeps the local copy. From the browser, you can separately choose to upload a transcript with your video.
 
 ## Recordings
 
@@ -152,7 +152,9 @@ scripts/release.sh 0.3.0             # dist/Arrowclip-0.3.0.zip; see the script 
 swift scripts/generate-icon.swift    # regenerates Resources/Arrowclip.icns
 ```
 
-Pushing a tag such as `v0.3.0` runs the release workflow, which tests and packages both apps before publishing their ZIPs in one GitHub release. CI builds the Mac ZIP with an ad-hoc signature. To publish a notarized replacement and checksum, run `scripts/release.sh` with `DEVELOPER_ID` and `NOTARY_PROFILE`.
+Release candidates require explicit publication. For a Mac distribution ZIP, set `DEVELOPER_ID` and either `NOTARY_PROFILE` or `NOTARIZE_WITH_ASC=1` before running `scripts/release.sh`. The script validates the stapled ticket and Gatekeeper assessment before writing the checksum.
+
+On a matching version tag, the [release workflow](.github/workflows/release.yml) tests the Mac app and builds a signed Windows artifact when Microsoft Artifact Signing is configured. Use an Azure federated identity restricted to release tags with signing permission on the certificate profile. Set repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`. The workflow checks Authenticode and the timestamp before archiving the Windows build. Test on Windows 11 before publishing. Use the hosted smoke tests in [hosted/README.md](hosted/README.md) to check pairing, playback and team access.
 
 ## License
 

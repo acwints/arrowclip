@@ -22,6 +22,7 @@ Workspaces accept MP4 and WebM recordings up to 1 GiB. A workspace has 5 GiB of 
 ```sh
 npm run build
 node scripts/smoke.mjs
+node scripts/windows-smoke.mjs
 CHALK_SMOKE_API_URL=http://127.0.0.1:5173 node scripts/smoke.mjs
 node --env-file=.env.local scripts/auth-smoke.mjs
 node --env-file=.env.local scripts/team-smoke.mjs
