@@ -30,15 +30,34 @@ The smoke test uses FFmpeg and the local services to check real email-code sign-
 
 ## Trial and billing
 
-Each workspace gets a 7-day trial with no card. After that it needs a subscription at $7.95 per seat per month. A workspace whose trial has ended is paused: uploads, new viewing links, and guest playback return 402, while members can still watch and download. One person's workspaces share a single trial.
+Hosted access stays free on HTTPS until the configured launch timestamp. `GET /api/plan` reports whether billing is active. An owner gets one seven-day trial across their workspaces without providing a card. An unpaid pilot workspace keeps at least seven days from launch. Polar accepts whole trial days, so checkout rounds any remaining fraction up. The buyer should confirm the first charge date on Polar.
 
-Billing is enforced only when `POLAR_ACCESS_TOKEN`, `POLAR_PRODUCT_ID`, and `POLAR_WEBHOOK_SECRET` are all set on the API. Without them every workspace is open and the Billing tab says nothing is charged. `POLAR_PRODUCT_ID` is a recurring monthly per-seat or per-unit Polar product ($7.95/seat). Point a Polar webhook at `/api/polar/webhook` for `subscription.*`, `checkout.updated`, and `order.paid` events. Set `POLAR_SERVER=sandbox` for Polar sandbox testing.
+Each workspace has its own subscription at US$7.95 per seat per month. Checkout reserves seats for the owner, members and active invitations, up to 99 total. Billing management opens the organization's Polar portal, where the payer signs in with their billing email. The checkout email is editable. Arrowclip does not issue a portal login token.
+
+If membership exceeds paid capacity, uploads and guest sharing pause until the owner adds seats or removes members. Failed renewals have a 72-hour grace period from Polar's `past_due_at`. An expired trial or ended subscription pauses uploads, new links and guest playback. Members can watch and download during the 30-day recovery window. Reconcile the subscription before removing recordings. Over-capacity, past-due, paused or stale active subscriptions alone never start the deletion clock.
+
+### Configure and verify Polar
+
+1. Start with a separate sandbox organization, test database and HTTPS staging origin. Use a [unit-based product](https://polar.sh/docs/features/unit-based-pricing) labeled seat/seats, monthly USD 795 cents per unit, minimum 1 and maximum 99. The API also recognizes matching per-seat pricing. Use one active USD price. Set [portal quantity changes](https://polar.sh/docs/features/customer-portal/settings) on for the chosen model. Disable plan switching and pausing. Enable [multiple subscriptions per customer](https://polar.sh/docs/features/subscriptions/introduction) so the same owner can pay for separate workspaces.
+2. Set server-side `POLAR_SERVER=sandbox`, `POLAR_PRODUCT_ID`, `POLAR_ACCESS_TOKEN` and `POLAR_WEBHOOK_SECRET`. Grant `products:read`, `subscriptions:read`, `checkouts:read` and `checkouts:write`. Grant `organizations:read` for automatic portal discovery or set `POLAR_ORGANIZATION_SLUG`. The read-only checker also needs `organizations:read` and `webhooks:read`. Use API version `2026-10`.
+3. Register one enabled raw JSON webhook at `BETTER_AUTH_URL` plus `/api/polar/webhook`. Subscribe to `checkout.updated`, `order.paid` and all `subscription.*` events. Use that endpoint's signing secret. The API verifies each signature, reads the current subscription from Polar, and periodically refreshes subscription and checkout state to recover missed events.
+4. Run the [configuration check](scripts/check-polar.mjs) with the target environment injected. It only makes GET requests and does not print credentials. A zero exit code checks the catalog, portal, webhook configuration and read permissions. It does not prove checkout writes, successful payment or webhook delivery.
+
+```sh
+node scripts/check-polar.mjs
+```
+
+5. On staging, set `POLAR_LAUNCH_AT` to an ISO timestamp with a time zone. Complete one- and five-seat sandbox checkouts. Verify the return path, delivery logs, trial date, portal login, quantity change, failed renewal, cancellation and reactivation. Test a second workspace under the same payer. The [local smoke test](scripts/billing-smoke.mjs) uses a stubbed Polar service on the local stack and covers retries, concurrent checkout, grace periods, signed events, seat limits and reactivation.
 
 ```sh
 node --env-file=.env.local scripts/billing-smoke.mjs
 ```
 
-The billing smoke test starts its own API on port 55441 with a stubbed Polar API and checks the trial, checkout, paused access, seat limits, Standard Webhooks signatures, cross-product org isolation, out-of-order events, revocation, and the customer portal.
+### Launch and rollback
+
+Repeat setup and the read-only check with the approved production organization, its own credentials, `POLAR_SERVER=production` and `BETTER_AUTH_URL=https://arrowclip.com`. Keep `POLAR_LAUNCH_AT` unset until the public pilot, retention notice and export flow have been reviewed. Set a future ISO timestamp on the API and cleanup workers together. Verify `/api/plan` reports false before cutover and true afterward. Preserve the original launch time on subsequent deployments. Local HTTP development enables billing with all three credentials even without a timestamp.
+
+Before cutover, unset the scheduled timestamp to stay in the pilot. After any payments, keep the billing configuration and webhook live when rolling back application code. Use a release compatible with the billing schema and launch gate. Removing the timestamp restores open access on HTTPS and disables checkout, billing management and retention processing, but existing Polar subscriptions can still renew. Check pending checkouts, payments and webhook deliveries before restoring service. Never use the sandbox with production data.
 
 ## Pilot activity
 
