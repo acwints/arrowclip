@@ -10,7 +10,7 @@ The optional hosted beta provides a private workspace library, browser playback,
 
 ## Windows
 
-Requires Windows 11 on a 64-bit Intel or AMD PC. Download `Arrowclip-<version>-windows-x64.zip` from [GitHub Releases](https://github.com/acwints/chalk/releases/latest), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
+Requires Windows 11 on a 64-bit Intel or AMD PC. Download [Arrowclip 0.3.7 for Windows](https://github.com/acwints/chalk/releases/download/v0.3.7/Arrowclip-0.3.7-windows-x64.zip), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
 
 - Use **Start Recording** or `Alt+Shift+A` to record the display under the pointer. The tray menu has microphone and webcam toggles.
 - Use **Draw on Screen** or `Alt+Shift+D` while recording, then click and drag to draw. Use the same shortcut to return to the normal pointer. Undo and clear are in the tray menu.
@@ -29,7 +29,7 @@ npm --prefix windows run smoke
 npm --prefix windows run package
 ```
 
-The portable build is in `dist/Arrowclip-win32-x64`. Release builds are unsigned.
+The local portable build is in `dist/Arrowclip-win32-x64`. The release signing workflow requires a configured Microsoft Artifact Signing identity.
 
 ## macOS
 
@@ -46,9 +46,9 @@ The portable build is in `dist/Arrowclip-win32-x64`. Release builds are unsigned
 
 ### Install
 
-1. Download `Arrowclip-<version>.zip` from [Releases](https://github.com/acwints/chalk/releases) and double-click it to unzip.
+1. Download [Arrowclip 0.4.0 for Mac](https://github.com/acwints/chalk/releases/download/v0.4.0/Arrowclip-0.4.0.zip) and double-click the ZIP to extract the signed, notarized app.
 2. Drag `Arrowclip.app` into your `Applications` folder.
-3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar. If macOS blocks a build that has not been notarized, open **System Settings → Privacy & Security** and click **Open Anyway**.
+3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar.
 
 ### First recording
 
@@ -104,7 +104,7 @@ Arrowclip does not need Accessibility or Input Monitoring.
 
 ## Privacy
 
-Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. The Mac share action sends the recording only after you confirm, and keeps the local copy. From the browser, you can separately choose to upload a transcript with your video.
+Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. Desktop sharing sends the recording only after you confirm, and keeps the local copy. From the browser, you can separately choose to upload a transcript with your video.
 
 ## Recordings
 
@@ -152,7 +152,9 @@ scripts/release.sh 0.3.0             # dist/Arrowclip-0.3.0.zip; see the script 
 swift scripts/generate-icon.swift    # regenerates Resources/Arrowclip.icns
 ```
 
-Pushing a tag such as `v0.3.0` runs the release workflow, which tests and packages both apps before publishing their ZIPs in one GitHub release. CI builds the Mac ZIP with an ad-hoc signature. To publish a notarized replacement and checksum, run `scripts/release.sh` with `DEVELOPER_ID` and `NOTARY_PROFILE`.
+Release candidates require explicit publication. For a Mac distribution ZIP, set `DEVELOPER_ID` and either `NOTARY_PROFILE` or `NOTARIZE_WITH_ASC=1` before running `scripts/release.sh`. The script validates the stapled ticket and Gatekeeper assessment before writing the checksum.
+
+On a matching version tag, the [release workflow](.github/workflows/release.yml) tests the Mac app and builds a signed Windows artifact when Microsoft Artifact Signing is configured. Use an Azure federated identity restricted to release tags with signing permission on the certificate profile. Set repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT`, `SIGNING_ACCOUNT` and `SIGNING_PROFILE`. The workflow checks Authenticode and the timestamp before archiving the Windows build. Test on Windows 11 before publishing. Use the hosted smoke tests in [hosted/README.md](hosted/README.md) to check pairing, playback and team access.
 
 ## License
 

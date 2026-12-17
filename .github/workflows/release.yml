@@ -1,8 +1,9 @@
-name: Release
+name: Release candidates
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,20 +13,15 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Test
-        run: swift test
-      - name: Package
-        run: scripts/release.sh "${GITHUB_REF_NAME#v}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/Arrowclip-*
-          if-no-files-found: error
+      - run: swift test
+      # The release machine signs, notarizes and staples the Mac ZIP. Never publish an ad-hoc build.
 
   windows:
+    if: vars.SIGNING_ACCOUNT != ''
     runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -39,9 +35,33 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $version = (Get-Content windows/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -ne "tag" -or $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Run this workflow on the matching version tag."
+          }
           npm --prefix windows run package -- $version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Authenticate signing identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Windows executable
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Arrowclip-win32-x64\Arrowclip.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Verify signature and archive
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature dist/Arrowclip-win32-x64/Arrowclip.exe
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) { throw 'Invalid signature or timestamp.' }
+          $version = $env:GITHUB_REF_NAME.Substring(1)
           $name = "Arrowclip-$version-windows-x64.zip"
           $zip = "dist/$name"
           Compress-Archive -Path dist/Arrowclip-win32-x64 -DestinationPath $zip
@@ -49,26 +69,8 @@ jobs:
           "$hash  $name" | Set-Content -Encoding ascii "$zip.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: windows-signed
           path: |
             dist/Arrowclip-*-windows-x64.zip
             dist/Arrowclip-*-windows-x64.zip.sha256
           if-no-files-found: error
-
-  publish:
-    needs: [macos, windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" dist/Arrowclip-*.zip dist/Arrowclip-*.zip.sha256 \
-            --title "Arrowclip ${GITHUB_REF_NAME#v}" --generate-notes

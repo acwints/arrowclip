@@ -6,6 +6,7 @@
 # Signing:
 #   DEVELOPER_ID   "Developer ID Application: Name (TEAMID)". Signs with the hardened runtime.
 #                  Without it the app is ad-hoc signed and users must clear quarantine to open it.
+#   NOTARIZE_WITH_ASC=1 uses the authenticated App Store Connect CLI profile.
 #   NOTARY_PROFILE notarytool keychain profile (xcrun notarytool store-credentials). Notarizes and staples.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -35,11 +36,18 @@ ZIP="dist/Arrowclip-$VERSION.zip"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
-if [[ -n "${DEVELOPER_ID:-}" && -n "${NOTARY_PROFILE:-}" ]]; then
-  xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+if [[ "${NOTARIZE_WITH_ASC:-0}" == "1" || -n "${NOTARY_PROFILE:-}" ]]; then
+  : "${DEVELOPER_ID:?Notarization requires a Developer ID identity}"
+  if [[ "${NOTARIZE_WITH_ASC:-0}" == "1" ]]; then
+    asc notarization submit --file "$ZIP" --wait
+  else
+    xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  fi
   xcrun stapler staple "$APP"
+  xcrun stapler validate "$APP"
+  spctl --assess --type execute -vv "$APP"
   rm -f "$ZIP"
   ditto -c -k --keepParent "$APP" "$ZIP"
 fi
 
-shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
+(cd dist && shasum -a 256 "${ZIP##*/}") | tee "$ZIP.sha256"
