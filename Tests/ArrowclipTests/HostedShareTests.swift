@@ -50,4 +50,56 @@ final class HostedShareTests: XCTestCase {
             XCTAssertEqual((try? signIn.browserURL(for: origin))?.absoluteString, valid ? matchingURL : nil)
         }
     }
+
+    func testWorkspaceSelectionSkipsPausedWorkspacesAndHonorsPriorChoice() {
+        let expired = HostedWorkspace(id: UUID(), name: "Expired", role: "owner", access: "paused")
+        let trial = HostedWorkspace(id: UUID(), name: "Trial", role: "owner", access: "trial")
+        let team = HostedWorkspace(id: UUID(), name: "Team", role: "member", access: "active")
+        let available = [expired, trial, team]
+        XCTAssertEqual(HostedWorkspace.preferred(available, previous: expired.id), team.id)
+        XCTAssertEqual(HostedWorkspace.preferred(available, previous: nil), team.id)
+        XCTAssertEqual(HostedWorkspace.preferred(available, previous: trial.id), trial.id)
+        XCTAssertEqual(HostedWorkspace.preferred([expired], previous: nil), expired.id)
+        XCTAssertNil(HostedWorkspace.preferred([], previous: nil))
+        XCTAssertNil(team.billingURL)
+        XCTAssertEqual(expired.billingURL?.absoluteString,
+                       "https://arrowclip.com/app/?workspace=\(expired.id.uuidString.lowercased())&view=billing")
+    }
+
+    func testNeverDiscardAnUploadAfterFinishStartsEvenWhenResponseIsLost() {
+        let id = UUID()
+        var draft = HostedDraft(id: id)
+        XCTAssertEqual(draft.discardableID, id)
+        draft.finishing = true
+        XCTAssertNil(draft.discardableID)
+    }
+
+    func testRecordingReceiptIsScopedToFileAccountAndWorkspace() {
+        let url = URL(fileURLWithPath: "/tmp/video.mp4")
+        let workspace = UUID()
+        let date = Date()
+        func source(_ user: String, _ workspace: UUID, _ time: Date) -> HostedSource {
+            HostedSource(user: user, workspace: workspace, video: url, byteCount: 100, modifiedAt: time)
+        }
+        let receipt = [source("member", workspace, date): UUID()]
+        XCTAssertNotNil(receipt[source("member", workspace, date)])
+        XCTAssertNil(receipt[source("member", UUID(), date)])
+        XCTAssertNil(receipt[source("owner", workspace, date)])
+        XCTAssertNil(receipt[source("member", workspace, date.addingTimeInterval(1))])
+    }
+
+    func testOnlySignedSessionCookieCanRestoreEmailLogin() {
+        let origin = HostedShareAPI.origin
+        let signed = "__Secure-chalk.session_token=abc.sig%2B%2F%3D; Path=/; Secure; HttpOnly; SameSite=Lax"
+        XCTAssertEqual(HostedShareAPI.signedSession(cookie: signed, origin: origin), "abc.sig+/=")
+        XCTAssertNil(HostedShareAPI.signedSession(cookie: "chalk.session_token=abc.def", origin: origin))
+        XCTAssertNil(HostedShareAPI.signedSession(cookie: "__Secure-chalk.session_token=abc; Secure", origin: origin))
+    }
+
+    func testReleaseCheckAcceptsStableVersionTagsOnly() {
+        XCTAssertEqual(ReleaseCheck.version(tag: "v0.3.10"), "0.3.10")
+        for tag in ["", "v0.3.", "v1.0.0-beta", "v1.0.0/other"] {
+            XCTAssertNil(ReleaseCheck.version(tag: tag))
+        }
+    }
 }

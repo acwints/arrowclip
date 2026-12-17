@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     private var item: NSStatusItem!
+    private var updateTask: Task<Void, Never>?
+    private let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkUpdates), keyEquivalent: "")
 
     private let recordItem = NSMenuItem(title: "Record Desktop", action: #selector(toggleDesktopRecording), keyEquivalent: "a")
     private let portraitItem = NSMenuItem(title: "Record Portrait (9:16)", action: #selector(togglePortraitRecording), keyEquivalent: "s")
@@ -63,10 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(transcriptItem)
         shareItem.target = self
         menu.addItem(shareItem)
+        menu.addItem(withTitle: "Open Workspace…", action: #selector(openWorkspace), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open Recordings Folder", action: #selector(openRecordings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Setup Guide…", action: #selector(openOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        updateItem.target = self
+        menu.addItem(updateItem)
         loginItem.target = self
         menu.addItem(loginItem)
         menu.addItem(.separator())
@@ -74,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         configureMainMenu()
 
+        session.protectedFolder = { [weak self] in self?.hostedShare.protectedFolder }
+        session.onIdle = { [weak self] in self?.hostedShare.restoreAfterRecording() }
         session.onActiveChanged = { [weak self] active in self?.recordingChanged(active) }
         session.onRecordingSaved = { [weak self] folder in self?.library.recordingSaved(folder) }
         session.onPermissionRequired = { [weak self] in
@@ -163,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         let busy = session.isBusy
+        updateItem.isEnabled = !busy && updateTask == nil
         recordItem.title = session.recordMenuTitle
         recordItem.isEnabled = session.isActive || !busy
         portraitItem.isHidden = busy
@@ -181,7 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.contentTintColor = session.canDraw ? .systemRed : nil
         if active {
             onboarding.close()
-            hostedShare.close()
+            updateTask?.cancel()
+            hostedShare.hideForRecording()
             library.pausePlayback()
             hotkeys.register(id: HotkeyID.escape.rawValue, keyCode: kVK_Escape, modifiers: 0) { [weak self] in
                 self?.session.finish()
@@ -221,6 +230,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func shareLastRecording() {
         guard !session.isBusy, let recording = latestRecording() else { return }
         hostedShare.show(video: recording.file, createdAt: recording.createdAt)
+    }
+
+    @objc private func checkUpdates() {
+        guard updateTask == nil, !session.isBusy else { return }
+        updateTask = Task {
+            defer { updateTask = nil }
+            await ReleaseCheck.check()
+        }
+    }
+
+    @objc private func openWorkspace() {
+        NSWorkspace.shared.open(HostedShareAPI.origin.appendingPathComponent("app/"))
     }
 
     @objc private func openRecordings() {

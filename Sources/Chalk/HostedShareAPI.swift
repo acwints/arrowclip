@@ -3,6 +3,26 @@ import Foundation
 struct HostedWorkspace: Decodable, Identifiable, Sendable {
     let id: UUID
     let name: String
+    let role: String
+    let access: String
+
+    var paused: Bool { access == "paused" }
+    var billingURL: URL? {
+        guard role == "owner" else { return nil }
+        return URL(string: "/app/?workspace=\(id.uuidString.lowercased())&view=billing", relativeTo: HostedShareAPI.origin)?.absoluteURL
+    }
+
+    static func preferred(_ list: [Self], previous: UUID?) -> UUID? {
+        let usable = list.filter { !$0.paused }
+        return usable.first { $0.id == previous }?.id
+            ?? usable.first { $0.access == "active" }?.id
+            ?? usable.first?.id ?? list.first?.id
+    }
+}
+
+struct HostedUser: Decodable, Sendable {
+    let id: String
+    let email: String
 }
 
 struct HostedShareFailure: LocalizedError {
@@ -43,7 +63,6 @@ struct HostedBrowserSignIn: Decodable, Sendable {
     }
 }
 
-/// The session token and sign-in cookies are kept in memory for this app launch.
 actor HostedShareAPI {
     static let origin = URL(string: "https://arrowclip.com")!
     static let maxVideoBytes = 1024 * 1024 * 1024
@@ -51,13 +70,40 @@ actor HostedShareAPI {
     private let origin: URL
     private let api: URLSession
     private let storage: URLSession
-    private var sessionToken: String?
+    private lazy var sessionToken: String? = origin == Self.origin ? HostedSession.read() : nil
+
+    private func setToken(_ token: String?) {
+        sessionToken = token
+        if origin == Self.origin { HostedSession.save(token) }
+    }
+
+    func signOut() async {
+        // Forget the local session even if the remote session has expired or the Mac is offline.
+        let token = sessionToken
+        setToken(nil)
+        if let token {
+            _ = try? await request("auth/sign-out", method: "POST", body: [:], revoking: token)
+        }
+    }
+
+    func account() async throws -> HostedUser {
+        struct Session: Decodable { let user: HostedUser }
+        guard let sessionToken else { throw HostedShareFailure(status: 401, message: "Sign in to continue.") }
+        let data = try await request("auth/get-session")
+        guard let session = try decode(Session?.self, from: data) else {
+            if self.sessionToken == sessionToken { setToken(nil) }
+            throw HostedShareFailure(status: 401, message: "Sign in to continue.")
+        }
+        return session.user
+    }
 
     init(origin: URL = HostedShareAPI.origin) {
         self.origin = origin
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 30
         api = URLSession(configuration: configuration, delegate: StopRedirects(), delegateQueue: nil)
 
@@ -114,7 +160,7 @@ actor HostedShareAPI {
                     throw HostedShareFailure(message: "Arrowclip returned an invalid session. Sign in again.")
                 }
                 try Task.checkCancellation()
-                sessionToken = token
+                setToken(token)
                 return
             } catch let failure as HostedShareFailure {
                 switch failure.code {
@@ -135,14 +181,25 @@ actor HostedShareAPI {
 
     func createWorkspace(name: String) async throws -> HostedWorkspace {
         let data = try await request("workspaces", method: "POST", body: ["name": name])
-        return HostedWorkspace(id: try decode(UUID.self, from: data), name: name)
+        return HostedWorkspace(id: try decode(UUID.self, from: data), name: name, role: "owner", access: "trial")
     }
 
-    func createRecording(in workspace: UUID, title: String, byteCount: Int) async throws -> UUID {
-        let data = try await request("workspaces/\(workspace.uuidString.lowercased())/recordings", method: "POST", body: [
-            "title": title, "contentType": "video/mp4", "byteSize": byteCount,
-        ])
+    func createRecording(in workspace: UUID, title: String, byteCount: Int, duration: Double?) async throws -> UUID {
+        var body: [String: Any] = ["title": title, "contentType": "video/mp4", "byteSize": byteCount]
+        body["durationSeconds"] = duration
+        let data = try await request("workspaces/\(workspace.uuidString.lowercased())/recordings", method: "POST", body: body)
         return try decode(NewRecording.self, from: data).id
+    }
+
+    func uploadPoster(_ id: UUID, bytes: Data) async throws {
+        struct Poster: Decodable { let url: URL }
+        let data = try await request(recordingPath(id, action: "poster"), method: "POST", body: ["byteSize": bytes.count])
+        let url = try decode(Poster.self, from: data).url
+        guard url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return }
+        var put = URLRequest(url: url)
+        put.httpMethod = "PUT"
+        put.setValue(String(bytes.count), forHTTPHeaderField: "Content-Length")
+        _ = try await storage.upload(for: put, from: bytes)
     }
 
     func uploadRecording(
@@ -184,8 +241,8 @@ actor HostedShareAPI {
         _ = try await request(recordingPath(id, action: "finish"), method: "POST", body: [:])
     }
 
-    func createShareLink(_ id: UUID) async throws -> URL {
-        let data = try await request(recordingPath(id, action: "share"), method: "POST", body: [:])
+    func shareLink(_ id: UUID, existingOnly: Bool) async throws -> URL {
+        let data = try await request(recordingPath(id, action: "share"), method: "POST", body: ["existingOnly": existingOnly])
         let token = try decode(String.self, from: data)
         guard token.utf8.count == 64,
               token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
@@ -203,12 +260,12 @@ actor HostedShareAPI {
         "recordings/\(id.uuidString.lowercased())/\(action)"
     }
 
-    private func request(_ path: String, method: String = "GET", body: [String: Any]? = nil) async throws -> Data {
+    private func request(_ path: String, method: String = "GET", body: [String: Any]? = nil, revoking: String? = nil) async throws -> Data {
         try Task.checkCancellation()
         var request = URLRequest(url: origin.appendingPathComponent("api").appendingPathComponent(path))
         request.httpMethod = method
         request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
-        let token = sessionToken
+        let token = revoking ?? sessionToken
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -219,7 +276,7 @@ actor HostedShareAPI {
             throw HostedShareFailure(message: "Could not connect to Arrowclip. Try again.")
         }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401, sessionToken == token { sessionToken = nil }
+            if http.statusCode == 401, let token, sessionToken == token { setToken(nil) }
             let detail = try? JSONDecoder().decode(ServerFailure.self, from: data)
             throw HostedShareFailure(
                 status: http.statusCode,
@@ -228,7 +285,24 @@ actor HostedShareAPI {
                     ?? "Arrowclip could not complete the request. Try again."
             )
         }
+        if path == "auth/sign-in/email-otp" {
+            try Task.checkCancellation()
+            guard let cookie = http.value(forHTTPHeaderField: "Set-Cookie"),
+                  let signed = Self.signedSession(cookie: cookie, origin: origin) else {
+                throw HostedShareFailure(message: "Could not save the sign-in session. Sign in again.")
+            }
+            setToken(signed)
+        }
         return data
+    }
+
+    static func signedSession(cookie: String, origin: URL) -> String? {
+        let name = origin.scheme == "https" ? "__Secure-chalk.session_token" : "chalk.session_token"
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: origin)
+        guard let value = cookies.first(where: { $0.name == name })?.value.removingPercentEncoding,
+              value.split(separator: ".").count == 2, !value.contains(where: { $0.isWhitespace || $0.isNewline })
+        else { return nil }
+        return value
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {

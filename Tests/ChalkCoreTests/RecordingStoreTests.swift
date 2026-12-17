@@ -62,6 +62,9 @@ final class RecordingStoreTests: XCTestCase {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data("{}".utf8).write(to: folder.appendingPathComponent(RecordingStore.infoName))
         }
+        let uploading = root.appendingPathComponent("20260100-000000")
+        store.prune(keep: 2, protecting: uploading)
+        XCTAssertEqual(store.recordings().map(\.lastPathComponent), ["20260104-000000", "20260103-000000", "20260100-000000"])
         store.prune(keep: 2)
         XCTAssertEqual(store.recordings().map(\.lastPathComponent), ["20260104-000000", "20260103-000000"])
     }

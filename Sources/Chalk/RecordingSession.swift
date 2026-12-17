@@ -12,6 +12,8 @@ import SwiftUI
 /// - Stopping writes the recording folder (see `RecordingStore`) and copies the `.mp4` to the clipboard.
 @MainActor
 final class RecordingSession {
+    var protectedFolder: (() -> URL?)?
+    var onIdle: (() -> Void)?
     var onActiveChanged: ((Bool) -> Void)?
     var onPermissionRequired: (() -> Void)?
     var onRecordingSaved: ((URL) -> Void)?
@@ -249,6 +251,7 @@ final class RecordingSession {
         self.previewDisplay = nil
         preview.close()
         onActiveChanged?(false)
+        onIdle?()
     }
 
     private static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
@@ -267,7 +270,10 @@ final class RecordingSession {
 
     private func send(_ event: RecordingLifecycle.Event, selection: CaptureSelection? = nil) {
         for effect in lifecycle.handle(event) { perform(effect, selection: selection) }
-        if !lifecycle.isBusy { notifyIdleWaiters() }
+        if !lifecycle.isBusy {
+            onIdle?()
+            notifyIdleWaiters()
+        }
     }
 
     private func notifyIdleWaiters() {
@@ -387,7 +393,7 @@ final class RecordingSession {
         )
         do {
             try store.finish(folder: take.folder, info: info, contactSheetJPEG: recorded.contactSheetJPEG)
-            store.prune()
+            store.prune(protecting: protectedFolder?())
             onRecordingSaved?(take.folder)
         } catch {
             Log.write("session: could not write recording files: \(error)")

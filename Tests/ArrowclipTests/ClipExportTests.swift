@@ -1,5 +1,6 @@
 @testable import Arrowclip
 import AVFoundation
+import ImageIO
 import XCTest
 
 final class ClipExportTests: XCTestCase {
@@ -32,6 +33,13 @@ final class ClipExportTests: XCTestCase {
         XCTAssertEqual(duration.seconds, 1, accuracy: 0.12)
         XCTAssertEqual(displaySize.width / displaySize.height, 64.0 / 96.0, accuracy: 0.01)
         XCTAssertEqual(audio.count, 1)
+        let preview = await HostedVideoPreview.read(destination)
+        XCTAssertEqual(try XCTUnwrap(preview.duration), duration.seconds, accuracy: 0.01)
+        let poster = try XCTUnwrap(preview.poster)
+        XCTAssertLessThanOrEqual(poster.count, 512 * 1024)
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(poster as CFData, nil))
+        let frame = try XCTUnwrap(CGImageSourceCreateImageAtIndex(image, 0, nil))
+        XCTAssertGreaterThan(frame.height, frame.width)
         XCTAssertEqual(try Data(contentsOf: source), original)
         XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)), ["original.mp4", "trimmed.mp4"])
     }
