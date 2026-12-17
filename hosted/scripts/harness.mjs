@@ -17,8 +17,10 @@ export function localHarness({ app, api = app, fetch = globalThis.fetch }) {
 
   function client() {
     const cookies = new Map()
+    // Emulate a different trusted proxy client for each local browser.
+    const ip = '192.0.2.' + (parseInt(randomUUID().slice(0, 6), 16) % 254 + 1)
     return async (path, { method = 'GET', json, origin = app } = {}) => {
-      const headers = new Headers({ Origin: origin })
+      const headers = new Headers({ Origin: origin, 'X-Real-IP': ip })
       if (json !== undefined) headers.set('Content-Type', 'application/json')
       if (cookies.size) {
         headers.set('Cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '))

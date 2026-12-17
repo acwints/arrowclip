@@ -13,6 +13,13 @@ export type Workspace = {
   trial_ends_at: string
   seats: number
   paid_through: string | null
+  billing_status: string | null
+  reserved_invites: number
+  over_capacity: boolean
+  grace_ends_at: string | null
+  cancel_at_period_end: boolean
+  retention_ends_at: string | null
+  can_subscribe: boolean
 }
 export type Recording = {
   id: string

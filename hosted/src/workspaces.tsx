@@ -1,109 +1,58 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, daysLeft, linkFor, post, seatPrice, type User, type Workspace } from './api'
-import { Brand, CopyLink, ErrorMessage, formatDay, useAction } from './ui'
+import { api, ApiError, daysLeft, post, seatPrice, type User, type Workspace } from './api'
+import { Brand, ErrorMessage, formatDay, useAction } from './ui'
 import { Library } from './recordings'
+import { Team } from './team'
+import { ExportLibrary } from './export'
 
-type Member = { user_id: string; email: string; role: Workspace['role'] }
 type View = 'recordings' | 'team' | 'billing'
 
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
-function Team({ workspace, onChanged }: { workspace: Workspace; onChanged: () => void }) {
-  const [members, setMembers] = useState<Member[]>()
-  const [inviteUrl, setInviteUrl] = useState('')
+function Billing({ workspace, reload }: { workspace: Workspace; reload: () => void }) {
   const action = useAction()
-
-  async function refresh() {
-    setMembers(await api<Member[]>(`/workspaces/${workspace.id}/members`))
-  }
-  useEffect(() => { void action.run(refresh) }, [workspace.id])
-
-  return <section className="stack narrow">
-    <div className="section-title">
-      <h1>Team</h1>
-      {workspace.access === 'active' && <span className="tag">{workspace.member_count} Of {plural(workspace.seats, 'Seat')} In Use</span>}
-    </div>
-    {members ? <ul className="member-list">
-      {members.map(member => <li key={member.user_id}>
-        <span className="member-email">{member.email}</span>
-        <span className="tag">{member.role === 'owner' ? 'Owner' : 'Member'}</span>
-        {member.role === 'member' && <button className="button quiet danger" type="button" disabled={action.busy}
-          aria-label={`Remove ${member.email}`}
-          onClick={() => {
-            if (!window.confirm(`Remove ${member.email} from this workspace?`)) return
-            void action.run(async () => {
-              await api<void>(`/workspaces/${workspace.id}/members/${encodeURIComponent(member.user_id)}`, { method: 'DELETE' })
-              await refresh()
-              onChanged()
-            })
-          }}>Remove</button>}
-      </li>)}
-    </ul> : action.busy && <p className="muted" role="status">Loading Members…</p>}
-    <form className="panel stack" onSubmit={event => {
-      event.preventDefault()
-      const form = event.currentTarget
-      const email = new FormData(form).get('email')
-      void action.run(async () => {
-        const token = await post<string>(`/workspaces/${workspace.id}/invites`, { email: String(email).trim() })
-        setInviteUrl(linkFor('join', token))
-        form.reset()
-      })
-    }}>
-      <h2>Invite A Teammate</h2>
-      <div className="inline-form">
-        <label className="field">Email<input className="input" name="email" type="email" required maxLength={254} /></label>
-        <button className="button primary" type="submit" disabled={action.busy}>Create Invite Link</button>
-      </div>
-      {inviteUrl && <>
-        <CopyLink key={inviteUrl} url={inviteUrl} label="Invite Link" fresh />
-        <p className="muted small">Works for that email address for 7 days.</p>
-      </>}
-    </form>
-    <ErrorMessage>{action.error}</ErrorMessage>
-  </section>
-}
-
-function Billing({ workspace }: { workspace: Workspace }) {
-  const action = useAction()
-  const paid = workspace.access === 'active'
-  const seats = paid ? workspace.seats : workspace.member_count
-  const remaining = daysLeft(workspace.trial_ends_at)
-
-  const open = (path: string) => void action.run(async () => {
-    const { url } = await post<{ url: string }>(`/workspaces/${workspace.id}/billing/${path}`)
-    window.location.assign(url)
-  })
+  const pilot = workspace.access === 'open'
+  const subscribe = workspace.can_subscribe
+  const seats = subscribe ? workspace.member_count + workspace.reserved_invites : workspace.seats
+  const plan = pilot ? 'Free Pilot' : workspace.over_capacity ? 'Over Seat Limit'
+    : workspace.billing_status === 'past_due' ? 'Payment Overdue'
+    : workspace.access === 'paused' ? 'Paused'
+    : workspace.cancel_at_period_end ? 'Canceling'
+    : workspace.access === 'trial' || workspace.billing_status === 'trialing' ? 'Free Trial' : 'Subscribed'
 
   return <section className="stack narrow">
     <div className="section-title">
       <h1>Billing</h1>
-      <span className={workspace.access === 'trial' || workspace.access === 'paused' ? 'tag signal' : 'tag'}>
-        {paid ? 'Subscribed' : workspace.access === 'trial' ? `Trial: ${plural(remaining, 'Day')} Left`
-          : workspace.access === 'paused' ? 'Trial Ended' : 'Pilot'}
-      </span>
+      <span className="tag">{plan}</span>
     </div>
     <div className="panel stack">
-      <p className="plan-price"><strong>{dollars.format(seatPrice)}</strong> Per Seat, Per Month</p>
-      <dl className="facts-list">
-        <div><dt>Seats</dt><dd>{seats}</dd></div>
-        <div><dt>Monthly Total</dt><dd>{dollars.format(seats * seatPrice)}</dd></div>
-        {paid && workspace.paid_through && <div><dt>Paid Through</dt><dd>{formatDay(workspace.paid_through)}</dd></div>}
-        {workspace.access === 'trial' && <div><dt>Trial Ends</dt><dd>{formatDay(workspace.trial_ends_at)}</dd></div>}
-        <div><dt>Storage</dt><dd>25 GB Per Seat</dd></div>
-        <div><dt>Viewers</dt><dd>Free</dd></div>
-      </dl>
-      {workspace.access === 'paused' && <p>Uploads and viewing links are paused. Members can still watch and download.</p>}
-      {workspace.access === 'open' ? <p className="muted">Billing is not turned on yet. Nothing is charged.</p> :
+      {pilot ? <p>Hosted access is free during the pilot. No payment is due.</p> : <>
+        <p className="plan-price"><strong>{dollars.format(seatPrice)}</strong> Per Seat, Per Month</p>
+        <dl className="facts-list">
+          <div><dt>Seats</dt><dd>{seats}</dd></div>
+          <div><dt>Members</dt><dd>{workspace.member_count}</dd></div>
+          {workspace.reserved_invites > 0 && <div><dt>Reserved For Invites</dt><dd>{workspace.reserved_invites}</dd></div>}
+          <div><dt>Monthly Subtotal</dt><dd>{dollars.format(seats * seatPrice)}</dd></div>
+          {workspace.access === 'trial' && <div><dt>Trial Ends</dt><dd>{formatDay(workspace.trial_ends_at)}</dd></div>}
+          {!subscribe && workspace.paid_through && <div><dt>{workspace.billing_status === 'trialing' ? 'Trial Ends' : 'Period Ends'}</dt><dd>{formatDay(workspace.paid_through)}</dd></div>}
+        </dl>
+        {workspace.over_capacity && <p>Remove members in Team or increase seats in Billing to resume sharing.</p>}
+        {workspace.grace_ends_at && <p>Update your payment method. {workspace.access === 'paused' ? 'Sharing is paused.' : 'Sharing pauses on ' + formatDay(workspace.grace_ends_at) + '.'}</p>}
+        {workspace.retention_ends_at && <p>Export or subscribe before {new Date(workspace.retention_ends_at).toLocaleString()} to keep your recordings.</p>}
+        {!subscribe && <p className="small muted">Use the email from checkout to manage your subscription in Polar.</p>}
         <div className="row">
-          {paid ? <button className="button primary" type="button" disabled={action.busy} onClick={() => open('portal')}>Manage Billing</button> :
-            <button className="button signal" type="button" disabled={action.busy} onClick={() => open('checkout')}>
-              {action.busy ? 'Opening Checkout…' : 'Subscribe'}
-            </button>}
-          {workspace.access === 'trial' && remaining > 1 && <span className="muted small">First charge when your trial ends.</span>}
-        </div>}
-      <ErrorMessage>{action.error}</ErrorMessage>
+          <button className="button primary" disabled={action.busy} onClick={() => void action.run(async () => {
+            const path = subscribe ? 'checkout' : 'portal'
+            const { url } = await post<{ url: string }>(`/workspaces/${workspace.id}/billing/${path}`)
+            window.location.assign(url)
+          })}>{subscribe ? 'Subscribe' : 'Manage Billing'}</button>
+          <button className="button quiet" onClick={reload}>Refresh</button>
+        </div>
+        <ErrorMessage>{action.error}</ErrorMessage>
+      </>}
     </div>
+    <ExportLibrary id={workspace.id} />
   </section>
 }
 
@@ -134,7 +83,11 @@ export function Workspaces({ user, invite, account, signOutError }: {
   signOutError: string
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>()
-  const [selected, setSelected] = useState<string>()
+  const key = 'arrowclip.workspace.' + user.id
+  const [selected, setSelected] = useState(() => {
+    try { return localStorage.getItem(key) ?? '' } catch { return '' }
+  })
+  const [preview, setPreview] = useState<{ name: string; expires_at: string }>()
   const [view, setView] = useState<View>('recordings')
   const [creating, setCreating] = useState(false)
   // Choosing a section again returns to its first screen, such as the library from an open recording.
@@ -147,15 +100,29 @@ export function Workspaces({ user, invite, account, signOutError }: {
   useEffect(() => {
     const request = new AbortController()
     void (async () => {
-      // Returning from checkout: confirm it before reading the workspace so the plan shows as paid at once.
+      setLoadError('')
+      if (invite !== null) {
+        setPreview(undefined)
+        const data = await post<{ name: string; expires_at: string }>('/workspace-invites/preview', { token: invite })
+        if (!request.signal.aborted) setPreview(data)
+        return
+      }
       const query = new URLSearchParams(window.location.search)
       const checkout = query.get('checkout')
-      const paidWorkspace = query.get('workspace')
-      if (checkout && paidWorkspace) {
+      const destination = query.get('workspace')
+      if (destination && /^[0-9a-f-]{36}$/i.test(destination)) {
+        setSelected(destination)
+        if (checkout || query.get('view') === 'billing') setView('billing')
+        if (checkout) {
+          // Keep the return URL for retries. Never offer another checkout while confirmation is pending.
+          try {
+            await post(`/workspaces/${destination}/billing/confirm`, { sessionId: checkout })
+          } catch (failure) {
+            if (!(failure instanceof ApiError && [400, 403, 404, 410].includes(failure.status))) throw failure
+            setLoadError(failure.message)
+          }
+        }
         window.history.replaceState(null, '', window.location.pathname + window.location.hash)
-        await post(`/workspaces/${paidWorkspace}/billing/confirm`, { sessionId: checkout }).catch(() => {})
-        setSelected(paidWorkspace)
-        setView('billing')
       }
       let rows = await api<Workspace[]>('/workspaces', { signal: request.signal })
       // A new account starts in its own workspace. An invited person joins the team's instead.
@@ -163,14 +130,24 @@ export function Workspaces({ user, invite, account, signOutError }: {
         await post('/workspaces')
         rows = await api<Workspace[]>('/workspaces', { signal: request.signal })
       }
-      if (!request.signal.aborted) setWorkspaces(rows)
+      if (!request.signal.aborted) {
+        if (workspace && !rows.some(row => row.id === workspace.id)) {
+          setView('recordings')
+          setSelected('')
+        }
+        setWorkspaces(rows)
+      }
     })().catch(failure => {
       if (!request.signal.aborted) setLoadError(failure.message)
     })
     return () => request.abort()
-  }, [user.id, loadAttempt])
+  }, [user.id, loadAttempt, invite])
 
-  const workspace = workspaces?.find(item => item.id === selected) ?? workspaces?.[0]
+  const workspace = workspaces?.find(item => item.id === selected) ?? workspaces?.find(w => w.access === 'active') ?? workspaces?.find(w => w.access !== 'paused') ?? workspaces?.[0]
+  useEffect(() => {
+    if (!workspace) return
+    try { localStorage.setItem(key, workspace.id) } catch { /* Private browsing */ }
+  }, [key, workspace?.id])
   const owner = workspace?.role === 'owner'
   const shell = (content: ReactNode, chrome?: ReactNode) => <>
     <header className="topbar">
@@ -183,14 +160,17 @@ export function Workspaces({ user, invite, account, signOutError }: {
   </>
 
   if (invite !== null) return shell(<main className="auth-panel stack">
-    <h1>Join A Workspace</h1>
+    <h1>{preview ? 'Join ' + preview.name : 'Join A Workspace'}</h1>
+    {preview && <p>Invite expires {formatDay(preview.expires_at)}</p>}
+    <ErrorMessage>{loadError}</ErrorMessage>
     <p>Accepting as <strong>{user.email}</strong></p>
     <div className="row">
-      <button className="button primary" disabled={join.busy} onClick={() => void join.run(async () => {
+      <button className="button primary" disabled={!preview || join.busy} onClick={() => void join.run(async () => {
         const id = await post<string>('/workspace-invites/accept', { token: invite })
         window.history.replaceState(null, '', window.location.pathname)
         window.dispatchEvent(new HashChangeEvent('hashchange'))
         setSelected(id)
+        setView('recordings')
         setWorkspaces(undefined)
         setLoadError('')
         reload()
@@ -205,15 +185,17 @@ export function Workspaces({ user, invite, account, signOutError }: {
       setLoadError('')
       reload()
     }}>Try Again</button>
+    <a href="/app/">Open Workspace</a>
   </main>)
   if (!workspace) return shell(<main className="centered"><p className="muted" role="status">Loading Workspace…</p></main>)
 
   const remaining = daysLeft(workspace.trial_ends_at)
   return shell(<>
+    <ErrorMessage>{loadError}</ErrorMessage>
     {workspace.access === 'paused' ? <div className="notice" role="status">
-      <p>{owner ? 'Your free trial has ended. Uploads and viewing links are paused.'
-        : 'This workspace is paused. Ask its owner to subscribe.'}</p>
-      {owner && view !== 'billing' && <button className="button signal" type="button" onClick={() => setView('billing')}>Subscribe</button>}
+      <p>{owner ? 'Uploads and viewing links are paused. Review Billing to restore access.'
+        : 'This workspace is paused. Contact its owner.'}</p>
+      {owner && view !== 'billing' && <button className="button signal" type="button" onClick={() => setView('billing')}>Review Billing</button>}
     </div> : workspace.access === 'trial' && owner && view !== 'billing' && <div className="notice quiet" role="status">
       <p>Free Trial: {plural(remaining, 'Day')} Left</p>
       <button className="button" type="button" onClick={() => setView('billing')}>Subscribe</button>
@@ -224,8 +206,8 @@ export function Workspaces({ user, invite, account, signOutError }: {
         setSelected(id)
         setView('recordings')
         reload()
-      }} /> : view === 'team' && owner ? <Team key={workspace.id} workspace={workspace} onChanged={reload} /> :
-        view === 'billing' && owner ? <Billing key={workspace.id} workspace={workspace} /> :
+      }} /> : view === 'team' ? <Team key={workspace.id} workspace={workspace} onChanged={reload} /> :
+        view === 'billing' && owner ? <Billing key={workspace.id} workspace={workspace} reload={reload} /> :
           <Library key={`${workspace.id}:${visit}`} workspace={workspace} userId={user.id} onInvite={() => setView('team')} />}
     </main>
   </>, <div className="workspace-nav">
@@ -238,13 +220,13 @@ export function Workspaces({ user, invite, account, signOutError }: {
       {workspaces!.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       <option value="new">New Workspace…</option>
     </select></span>
-    {owner && <nav className="tabs" aria-label="Workspace Sections">
-      {(['recordings', 'team', 'billing'] as const).map(name =>
+    <nav className="tabs" aria-label="Workspace Sections">
+      {(['recordings', 'team', 'billing'] as const).filter(name => owner || name !== 'billing').map(name =>
         <button key={name} type="button" aria-current={!creating && view === name ? 'page' : undefined} onClick={() => {
           setCreating(false)
           setView(name)
           setVisit(current => current + 1)
         }}>{name[0].toUpperCase() + name.slice(1)}</button>)}
-    </nav>}
+    </nav>
   </div>)
 }

@@ -283,6 +283,7 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
   app.post('/api/recordings/:id/upload', requireUser, async c => {
     const plan = await transaction(pool, async db => {
       const recording = await managedRecording(db, paramId(c, 'id'), c.get('user').id, true)
+      billing.requireUsable(recording)
       checkPending(recording)
       return uploadPlan(db, storage, recording)
     })
@@ -297,6 +298,7 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
     const url = await transaction(pool, async db => {
       const recording = await managedRecording(db, paramId(c, 'id'), c.get('user').id, true)
       if (recording.discarded_at) throw missingRecording()
+      billing.requireUsable(recording)
       return getSignedUrl(storage.client, new PutObjectCommand({
         ...posterObject(storage, recording), ContentLength: byteSize,
       }), { expiresIn: linkLifetime, signableHeaders: new Set(['content-length']) })
@@ -307,6 +309,7 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
   app.post('/api/recordings/:id/finish', requireUser, async c => {
     await transaction(pool, async db => {
       const recording = await managedRecording(db, paramId(c, 'id'), c.get('user').id, true)
+      billing.requireUsable(recording)
       checkPending(recording)
       await finishRecording(db, storage, recording)
     })
@@ -341,7 +344,8 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
 
   // Returns the recording's viewing link token, creating one when there is none. `replace` issues a new one.
   app.post('/api/recordings/:id/share', requireUser, async c => {
-    const replace = (await c.req.json().catch(() => null))?.replace === true
+    const options = await c.req.json().catch(() => null)
+    const replace = options?.replace === true
     const token = await transaction(pool, async db => {
       const recording = await managedRecording(db, paramId(c, 'id'), c.get('user').id)
       if (recording.discarded_at || recording.status !== 'ready') throw missingRecording()
@@ -351,6 +355,7 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
         if (current) return current
         throw error(409, 'This link predates copying links again. Replace it to get a new link.')
       }
+      if (options?.existingOnly === true) throw error(409, 'This link was revoked. Create a new link to share again.')
       const created = randomBytes(32).toString('hex')
       await db.query(
         `UPDATE recordings SET share_token_hash = $1, share_token_sealed = $2,
@@ -511,4 +516,31 @@ export async function cleanupRecordings({ pool, storage }) {
     else failed++
   }
   return { removed, failed }
+}
+
+// Never expire a pilot, a pending checkout or an unverified cancellation. Recheck the
+// deadline with the workspace locked so reactivation and disposal cannot interleave.
+export async function expireRecordings(pool, billing) {
+  if (!billing.enabled) return 0
+  return transaction(pool, async db => {
+    const { rows } = await db.query(`
+      SELECT w.id, ${billingColumns}
+      FROM workspaces w
+      WHERE w.closed_at IS NULL AND w.polar_checkout_id IS NULL
+        AND (w.checkout_pending_until IS NULL OR w.checkout_pending_until < now())
+        AND ((w.subscription_status IS NULL AND w.polar_subscription_id IS NULL)
+          OR (w.billing_paused_at IS NOT NULL AND w.billing_checked_at > now() - interval '1 hour'))
+        AND greatest(w.trial_ends_at, w.billing_paused_at) <= now() - interval '30 days'
+        AND EXISTS (SELECT FROM recordings WHERE workspace_id=w.id AND discarded_at IS NULL)
+      ORDER BY w.id FOR UPDATE OF w SKIP LOCKED`)
+    const due = rows.filter(row => {
+      const end = billing.retentionEndsAt(row)
+      return end && end.getTime() <= Date.now() && billing.access(row) === 'paused'
+    })
+    if (!due.length) return 0
+    const result = await db.query(`
+      UPDATE recordings SET discarded_at=now(), share_token_hash=NULL, share_token_sealed=NULL
+      WHERE workspace_id = ANY($1::uuid[]) AND discarded_at IS NULL`, [due.map(row => row.id)])
+    return result.rowCount
+  })
 }

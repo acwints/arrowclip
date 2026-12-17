@@ -3,6 +3,8 @@ import { api, post, type User, type Workspace } from './api'
 import googleMark from './google-g.png'
 import { ErrorMessage, useAction } from './ui'
 
+const desktop = new URLSearchParams(window.location.search).get('platform') === 'windows' ? 'PC' : 'Mac'
+
 type SignInMethods = { google: boolean; emailCode: boolean }
 
 function googleCallbackError() {
@@ -19,16 +21,18 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
   onSignedIn: (user: User) => void
 }) {
   const google = useAction()
+  const [billing, setBilling] = useState(false)
   const [methods, setMethods] = useState<SignInMethods>()
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [showEmail, setShowEmail] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
   const [callbackError, setCallbackError] = useState(googleCallbackError)
-  const title = deviceCode !== null ? 'Sign In To Connect Your Mac' : joining ? 'Sign In To Join A Workspace' : 'Sign In To Arrowclip'
+  const title = deviceCode !== null ? 'Sign In To Connect Your ' + desktop : joining ? 'Sign In To Join A Workspace' : 'Sign In To Arrowclip'
 
   useEffect(() => {
     const request = new AbortController()
+    api<{ billing: boolean }>('/plan', { signal: request.signal }).then(plan => setBilling(plan.billing)).catch(() => {})
     api<SignInMethods>('/oauth/providers', { signal: request.signal }).then(data => {
       if (!request.signal.aborted) setMethods(data)
     }).catch(() => {
@@ -69,7 +73,7 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
 
   return <main className="auth-panel stack" aria-labelledby="sign-in-title">
     <h1 id="sign-in-title">{title}</h1>
-    {!joining && <p className="muted">New accounts start a 7-day free trial. No card needed.</p>}
+    {!joining && billing && <p className="muted">New accounts start a 7-day free trial. No card needed.</p>}
     {loadError ? <>
       <ErrorMessage>{loadError}</ErrorMessage>
       <button className="button" type="button" onClick={() => {
@@ -140,28 +144,28 @@ function EmailSignIn({ onSignedIn, autoFocus }: { onSignedIn: (user: User) => vo
   </form>
 }
 
-export function ConnectMac({ code, user }: { code: string; user: User }) {
+export function ConnectDesktop({ code, user }: { code: string; user: User }) {
   const action = useAction()
   const [connected, setConnected] = useState(false)
 
   return <main className="auth-panel stack" aria-labelledby="connect-title">
-    <h1 id="connect-title">{connected ? 'Mac Connected' : 'Connect Your Mac'}</h1>
+    <h1 id="connect-title">{connected ? desktop + ' Connected' : 'Connect Your ' + desktop}</h1>
     {connected ? <>
-      <p role="status">Return to the Arrowclip app on your Mac.</p>
+      <p role="status">Return to the Arrowclip app on your {desktop}.</p>
       <a className="button" href="/app/">Open Workspace</a>
     </> : <>
-      <p>Confirm this code matches the one in Arrowclip on your Mac.</p>
+      <p>Confirm this code matches the one in Arrowclip on your {desktop}.</p>
       <p className="device-code">{code}</p>
       <p className="muted">Connecting as <strong>{user.email}</strong></p>
       <ErrorMessage>{action.error}</ErrorMessage>
       <div className="row">
         <button className="button primary" type="button" disabled={action.busy} onClick={() => void action.run(async () => {
-          // A new account gets its workspace here, so the Mac app has somewhere to upload without a naming step.
+          // A new account gets its workspace here, so the desktop app has somewhere to upload without a naming step.
           if (!(await api<Workspace[]>('/workspaces')).length) await post('/workspaces')
           const result = await post<{ success?: boolean }>('/auth/device/approve', { userCode: code })
-          if (!result.success) throw new Error('Could not connect your Mac. Start again from the Arrowclip app.')
+          if (!result.success) throw new Error('Could not connect. Start again from the Arrowclip app.')
           setConnected(true)
-        })}>{action.busy ? 'Connecting…' : 'Connect Mac'}</button>
+        })}>{action.busy ? 'Connecting…' : 'Connect ' + desktop}</button>
         <a className="button" href="/app/">Cancel</a>
       </div>
     </>}

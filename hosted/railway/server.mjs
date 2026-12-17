@@ -7,7 +7,7 @@ import { HTTPException } from 'hono/http-exception'
 import pg from 'pg'
 import { createAuth } from './auth.mjs'
 import { createBilling } from './billing.mjs'
-import { cleanupRecordings, recordingRoutes } from './recordings.mjs'
+import { cleanupRecordings, expireRecordings, recordingRoutes } from './recordings.mjs'
 import { workspaceRoutes } from './workspaces.mjs'
 
 function required(name) {
@@ -52,10 +52,9 @@ function appOrigin() {
   return url
 }
 
-function createApp({ pool, storage, origin }) {
+function createApp({ pool, storage, origin, billing }) {
   const app = new Hono()
   const { auth, providers, secret } = createAuth(pool, origin)
-  const billing = createBilling({ pool, origin })
   const requireUser = async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session?.user?.emailVerified) return c.json({ error: 'Sign in to continue.' }, 401)
@@ -83,6 +82,7 @@ function createApp({ pool, storage, origin }) {
   }))
 
   const handleAuth = c => auth.handler(c.req.raw)
+  app.get('/api/plan', c => c.json({ billing: billing.enabled }))
   app.get('/api/oauth/providers', c => c.json(providers))
   app.get('/api/auth/get-session', handleAuth)
   app.post('/api/auth/email-otp/send-verification-otp', handleAuth)
@@ -98,7 +98,7 @@ function createApp({ pool, storage, origin }) {
   }
   app.post('/api/auth/device/token', handleAuth)
   billing.routes(app, { requireUser })
-  workspaceRoutes(app, { pool, requireUser, billing })
+  workspaceRoutes(app, { pool, requireUser, billing, origin })
   recordingRoutes(app, { pool, requireUser, auth, storage, billing, origin, secret })
 
   app.notFound(c => c.json({ error: 'Not found.' }, 404))
@@ -131,9 +131,19 @@ const storage = {
 }
 
 await migrate(pool)
+const origin = appOrigin()
+const billing = createBilling({ pool, origin })
 
 async function cleanup() {
   await pool.query('delete from "deviceCode" where "expiresAt" < now()')
+  if (billing.enabled) {
+    try {
+      await billing.refreshDue()
+      await expireRecordings(pool, billing)
+    } catch (failure) {
+      console.error('Billing refresh or retention failed', failure.name)
+    }
+  }
   return cleanupRecordings({ pool, storage })
 }
 
@@ -148,8 +158,7 @@ if (mode === 'cleanup') {
 } else {
   const port = Number(process.env.PORT || 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a valid port number.')
-  const origin = appOrigin()
-  const app = createApp({ pool, storage, origin })
+  const app = createApp({ pool, storage, origin, billing })
   const server = serve({ fetch: app.fetch, hostname: '0.0.0.0', port })
   let cleanupTimer
   let stopping = false

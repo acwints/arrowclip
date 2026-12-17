@@ -160,10 +160,12 @@ async function smoke(video) {
   const activity = async () => (await db.query(
     'SELECT first_shared_at, first_guest_played_at FROM recordings WHERE id = $1', [id],
   )).rows[0]
+  await expect(post(owner.call, `${recording}/share`, { existingOnly: true }), 409, 'Never recreate a missing link on lookup')
   const firstLink = await expect(post(owner.call, `${recording}/share`), 200, 'Create guest viewing link')
   const linkCreated = await activity()
   assert.ok(linkCreated.first_shared_at instanceof Date)
   assert.equal(await expect(post(owner.call, `${recording}/share`), 200, 'Copy the same viewing link again'), firstLink)
+  assert.equal(await expect(post(owner.call, `${recording}/share`, { existingOnly: true }), 200, 'Look up current link'), firstLink)
   const link = await expect(post(owner.call, `${recording}/share`, { replace: true }), 200, 'Replace guest viewing link')
   assert.notEqual(link, firstLink)
   const card = await request(`${api}/api/share/${link}/card`)

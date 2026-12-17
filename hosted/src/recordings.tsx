@@ -23,8 +23,9 @@ const deleteRecording = (id: string) => api<void>(`/recordings/${id}`, { method:
 const patchRecording = (id: string, changes: { title?: string; transcript?: string }) =>
   api<void>(`/recordings/${id}`, { method: 'PATCH', body: JSON.stringify(changes) })
 
-function RecordingDetail({ recording, canManage, close }: {
+function RecordingDetail({ recording, canManage, paused, close }: {
   recording: Opened
+  paused: boolean
   canManage: boolean
   close: () => void
 }) {
@@ -82,7 +83,7 @@ function RecordingDetail({ recording, canManage, close }: {
           })
         }} /> : <h1>{title}</h1>}
       <div className="row">
-        {canManage && <button className="button primary" type="button" disabled={action.busy} onClick={() => share(false)}>
+        {canManage && !paused && <button className="button primary" type="button" disabled={action.busy} onClick={() => share(false)}>
           <Icon path={icons.link} />Copy Link
         </button>}
         {media?.downloadUrl && <a className="button" href={media.downloadUrl}><Icon path={icons.download} />Download</a>}
@@ -96,14 +97,14 @@ function RecordingDetail({ recording, canManage, close }: {
       </div>
     </div>
     <ErrorMessage>{action.error}</ErrorMessage>
-    {canManage && (shareUrl || needsReplace) && <div className="panel link-panel">
+    {canManage && (shared || needsReplace) && <div className="panel link-panel">
       {shareUrl && <CopyLink key={shareUrl} url={shareUrl} fresh />}
       <div className="row">
-        {shareUrl && <span className="muted small">Anyone with this link can watch. No account needed.</span>}
-        <button className="button quiet" type="button" disabled={action.busy} onClick={() => {
+        {shareUrl && <span className="muted small">Anyone with this link can watch{media?.transcript ? ' and read the transcript' : ''}.</span>}
+        {!paused && <button className="button quiet" type="button" disabled={action.busy} onClick={() => {
           if (!window.confirm('Replace this link? The current link will stop working.')) return
           share(true)
-        }}>Replace Link</button>
+        }}>Replace Link</button>}
         {shared && <button className="button quiet danger" type="button" disabled={action.busy} onClick={() => {
           if (!window.confirm('Revoke this link? It will stop working.')) return
           void action.run(async () => {
@@ -221,7 +222,7 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
   })
 
   function start(file: File | undefined) {
-    if (!file || draft.current) return
+    if (workspace.access === 'paused' || !file || draft.current) return
     const contentType = mimeTypes.get(file.name.toLowerCase().split('.').pop() ?? '')
     if (!contentType || !file.size || file.size > maxVideoBytes) {
       return void upload.run(async () => { throw new Error('Choose an MP4 or WebM video up to 1 GB.') })
@@ -234,7 +235,8 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
   }
 
   const canManage = (recording: Opened) => workspace.role === 'owner' || recording.created_by === userId
-  if (open) return <RecordingDetail key={open.id} recording={open} canManage={canManage(open)} close={() => {
+  const paused = workspace.access === 'paused'
+  if (open) return <RecordingDetail key={open.id} recording={open} paused={paused} canManage={canManage(open)} close={() => {
     setOpen(undefined)
     reload()
   }} />
@@ -270,11 +272,11 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
     }} />
     <div className="section-title">
       <h1>Recordings</h1>
-      {!empty && <button className="button primary" type="button" disabled={!!uploading} onClick={choose}>
+      {!paused && !empty && <button className="button primary" type="button" disabled={!!uploading} onClick={choose}>
         <Icon path={icons.upload} />Upload Recording
       </button>}
     </div>
-    {owner && recordings && !setupHidden && !steps.every(step => step.done) && <Setup steps={steps} onHide={() => {
+    {owner && !paused && recordings && !setupHidden && !steps.every(step => step.done) && <Setup steps={steps} onHide={() => {
       localStorage.setItem(setupKey, '1')
       setSetupHidden(true)
     }} />}
@@ -299,7 +301,7 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
     {error ? <div className="row">
       <ErrorMessage>{error}</ErrorMessage>
       <button className="button" type="button" onClick={reload}>Try Again</button>
-    </div> : !recordings ? <p className="muted" role="status">Loading Recordings…</p> : empty ? <div className="dropzone">
+    </div> : !recordings ? <p className="muted" role="status">Loading Recordings…</p> : empty && paused ? <p>No recordings</p> : empty ? <div className="dropzone">
       <Icon path={icons.upload} size={28} />
       <h2>Drop A Recording Here</h2>
       <p className="muted">MP4 or WebM, up to 1 GB</p>
@@ -323,7 +325,7 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
           <span className="thumb"><span className="tag">Upload Incomplete</span></span>
           <span className="recording-title">{recording.title}</span>
           <span className="row">
-            {recording.created_by === userId && <button className="button" type="button" disabled={action.busy}
+            {!paused && recording.created_by === userId && <button className="button" type="button" disabled={action.busy}
               onClick={() => void action.run(async () => {
                 await post<void>(`/recordings/${recording.id}/finish`)
                 reload()

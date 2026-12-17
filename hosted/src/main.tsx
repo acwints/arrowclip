@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, ApiError, loadRecording, post, watchToken, type User, type ViewerData } from './api'
-import { ConnectMac, SignIn } from './auth'
+import { ConnectDesktop, SignIn } from './auth'
 import { Brand, ErrorMessage, formatClock, formatDay, Player, PlayerLoading, useAction } from './ui'
 import { Workspaces } from './workspaces'
 import './styles.css'
@@ -98,7 +98,7 @@ function Account({ invite, deviceCode }: { invite: string | null; deviceCode: st
       }}>Try Again</button>
     </main> : user === undefined ? <main className="centered"><p className="muted" role="status">Loading Arrowclip…</p></main> :
       !user ? <SignIn joining={invite !== null} deviceCode={deviceCode} onSignedIn={setUser} /> :
-        <ConnectMac key={deviceCode} code={deviceCode!} user={user} />}
+        <ConnectDesktop key={deviceCode} code={deviceCode!} user={user} />}
   </>
 }
 
