@@ -67,6 +67,15 @@ async function check() {
   const org = await get(`organizations/${id}`, 'Organization readable')
   if (org) {
     result(org.status === 'active', 'Organization active')
+    if (server === 'production') {
+      // Polar can issue checkout URLs before it allows a customer to pay.
+      result(org.capabilities?.checkout_payments === true, 'Live checkout payments enabled')
+      result(org.capabilities?.subscription_renewals === true, 'Subscription renewals enabled')
+      if (org.status === 'created') {
+        if (!org.payout_account_id) console.log('ACTION Connect a payout account in Polar under Finance → Account.')
+        if (!org.details_submitted_at) console.log('ACTION Complete the account checklist and submit for review.')
+      }
+    }
     result(Boolean(org.slug) && (!slug || slug === org.slug), 'Portal slug matches')
     const portal = org.customer_portal_settings?.subscription
     if (model) result(portal?.[`update_${model}`] === true, 'Customer portal supports quantity changes')
