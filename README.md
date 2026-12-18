@@ -4,13 +4,13 @@ An open-source screen recorder with on-screen drawing and live captions on macOS
 
 ## Arrowclip Hosted
 
-The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac or Windows 0.4.0, choose **Copy Share Link…** from the Arrowclip menu after recording. Sign in, choose a workspace, and confirm the upload. Arrowclip copies the unlisted viewing link when it is ready. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
+The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac, choose **Copy Share Link…** from the Arrowclip menu after recording. Sign in, choose a workspace, and confirm the upload. Arrowclip copies the unlisted viewing link when it is ready. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
 
 [Open Hosted Workspace](https://arrowclip.com/app/) · [Run Hosted Locally](hosted/README.md) · [Product Plan](HOSTED_PLAN.md)
 
 ## Windows
 
-Requires Windows 11 on a 64-bit Intel or AMD PC. Download `Arrowclip-<version>-windows-x64.zip` from [GitHub Releases](https://github.com/acwints/chalk/releases/latest), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
+Requires Windows 11 on a 64-bit Intel or AMD PC. Download [Arrowclip 0.3.7 for Windows](https://github.com/acwints/chalk/releases/download/v0.3.7/Arrowclip-0.3.7-windows-x64.zip), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
 
 - Use **Start Recording** or `Alt+Shift+A` to record the display under the pointer. The tray menu has microphone and webcam toggles.
 - Use **Draw on Screen** or `Alt+Shift+D` while recording, then click and drag to draw. Use the same shortcut to return to the normal pointer. Undo and clear are in the tray menu.
@@ -46,9 +46,9 @@ The local portable build is in `dist/Arrowclip-win32-x64`. The release signing w
 
 ### Install
 
-1. Download `Arrowclip-<version>.zip` from [Releases](https://github.com/acwints/chalk/releases) and double-click it to unzip.
+1. Download [Arrowclip 0.4.0 for Mac](https://github.com/acwints/chalk/releases/download/v0.4.0/Arrowclip-0.4.0.zip) and double-click the ZIP to extract the signed, notarized app.
 2. Drag `Arrowclip.app` into your `Applications` folder.
-3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar. If macOS blocks a build that has not been notarized, open **System Settings → Privacy & Security** and click **Open Anyway**.
+3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar.
 
 ### First recording
 
