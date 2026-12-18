@@ -43,7 +43,7 @@ If membership exceeds paid capacity, uploads and guest sharing pause until the o
 1. Start with a separate sandbox organization, test database and HTTPS staging origin. Use a [unit-based product](https://polar.sh/docs/features/unit-based-pricing) labeled seat/seats, monthly USD 795 cents per unit, minimum 1 and maximum 99. The API also recognizes matching per-seat pricing. Use one active USD price. Set [portal quantity changes](https://polar.sh/docs/features/customer-portal/settings) on for the chosen model. Disable plan switching and pausing. Enable [multiple subscriptions per customer](https://polar.sh/docs/features/subscriptions/introduction) so the same owner can pay for separate workspaces.
 2. Set server-side `POLAR_SERVER=sandbox`, `POLAR_PRODUCT_ID`, `POLAR_ACCESS_TOKEN` and `POLAR_WEBHOOK_SECRET`. Grant `products:read`, `subscriptions:read`, `checkouts:read` and `checkouts:write`. Grant `organizations:read` for automatic portal discovery or set `POLAR_ORGANIZATION_SLUG`. The read-only checker also needs `organizations:read` and `webhooks:read`. Use API version `2026-10`.
 3. Register one enabled raw JSON webhook at `BETTER_AUTH_URL` plus `/api/polar/webhook`. Subscribe to `checkout.updated`, `order.paid` and all `subscription.*` events. Use that endpoint's signing secret. The API verifies each signature, reads the current subscription from Polar, and periodically refreshes subscription and checkout state to recover missed events.
-4. Run the [configuration check](scripts/check-polar.mjs) with the target environment injected. It only makes GET requests and does not print credentials. A zero exit code checks the catalog, portal, webhook configuration and read permissions. It does not prove checkout writes, successful payment or webhook delivery.
+4. Run the [configuration check](scripts/check-polar.mjs) with the target environment injected. It only makes GET requests and does not print credentials. It checks the catalog, portal, webhook configuration and read permissions. In production it also requires Polar to allow checkout payments and subscription renewals. Polar can create checkout sessions before it permits payments. Verify payment and webhook delivery separately.
 
 ```sh
 node scripts/check-polar.mjs
@@ -53,6 +53,7 @@ node scripts/check-polar.mjs
 
 ```sh
 node --env-file=.env.local scripts/billing-smoke.mjs
+node --env-file=.env.local scripts/billing-smoke.mjs --units
 ```
 
 ### Launch and rollback

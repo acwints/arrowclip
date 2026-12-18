@@ -12,6 +12,10 @@ const customerId = '22222222-2222-4222-8222-222222222222'
 const liveSubId = '33333333-3333-4333-8333-333333333333'
 const oldSubId = '44444444-4444-4444-8444-444444444444'
 const webhookSecret = `whsec_${Buffer.from('arrowclip-polar-local-secret').toString('base64url')}`
+const model = process.argv.includes('--units') ? 'units' : 'seats'
+const price = model === 'seats'
+  ? { amount_type: 'seat_based', seat_tiers: { minimum_seats: 1, maximum_seats: 99, tiers: [{ price_per_seat: 795 }] } }
+  : { amount_type: 'unit_based', tiers: { tiers: [{ unit_amount: '795', bound: null }] } }
 
 assert.equal(process.env.DATABASE_URL, database, 'Billing smoke test requires the local database.')
 Object.assign(process.env, {
@@ -41,8 +45,7 @@ globalThis.fetch = async (input, options = {}) => {
   if (options.method === 'GET' && path === `products/${productId}`) {
     return Response.json({
       id: productId, organization_id: 'arrowclip', recurring_interval: 'month', recurring_interval_count: 1,
-      prices: [{ amount_type: 'unit_based', is_archived: false, price_currency: 'usd',
-        tiers: { tiers: [{ unit_amount: '795', bound: null }] } }],
+      prices: [{ ...price, is_archived: false, price_currency: 'usd' }],
     })
   }
   if (options.method === 'GET' && path === 'organizations/arrowclip') {
@@ -70,7 +73,7 @@ const { runId, request, client, post, expect, signIn } = localHarness({ app: ori
 const db = new pg.Pool({ connectionString: database })
 const video = Buffer.alloc(4096, 1)
 
-function subscription(id, workspace, status, units, { product = productId, endedAt = null } = {}) {
+function subscription(id, workspace, status, quantity, { product = productId, endedAt = null } = {}) {
   subscriptions.set(id, {
     id,
     status,
@@ -80,8 +83,8 @@ function subscription(id, workspace, status, units, { product = productId, ended
     checkout_id: [...checkouts.keys()].at(-1),
     modified_at: new Date().toISOString(),
     metadata: { workspace_id: workspace },
-    units,
-    seats: null,
+    units: model === 'units' ? quantity : null,
+    seats: model === 'seats' ? quantity : null,
     current_period_end: new Date(Date.now() + 30 * 86_400_000).toISOString(),
     ended_at: endedAt,
   })
@@ -165,9 +168,10 @@ try {
   assert.equal(url, `https://sandbox.polar.sh/polar_cl_${checkoutId}`)
   const [checkout] = checkoutLog
   assert.deepEqual(checkout.products, [productId])
-  assert.equal(checkout.units, 2, 'Checkout starts at one seat per member')
-  assert.equal(checkout.min_units, 2)
-  assert.equal(checkout.max_units, 99)
+  assert.equal(checkout[model], 2, 'Checkout starts at one seat per member')
+  assert.equal(checkout[model === 'seats' ? 'units' : 'seats'], undefined)
+  assert.equal(checkout[`min_${model}`], 2)
+  assert.equal(checkout[`max_${model}`], 99)
   assert.equal(checkout.metadata.workspace_id, workspace)
   assert.equal(checkout.customer_email, owner.email)
   assert.equal(checkout.success_url, `${origin}/app/?checkout={CHECKOUT_ID}&workspace=${workspace}`)
@@ -274,7 +278,7 @@ try {
   assert.equal((await state()).can_subscribe, true)
   assert.ok(new Date((await state()).retention_ends_at) > new Date(Date.now() + 29 * 86_400_000))
   await expect(post(owner.call, `${base}/billing/checkout`), 200, 'Reactivate canceled workspace')
-  assert.equal(checkoutLog.at(-1).min_units, 3, 'An outstanding invitation reserves a seat at checkout')
+  assert.equal(checkoutLog.at(-1)[`min_${model}`], 3, 'An outstanding invitation reserves a seat at checkout')
   checkoutId = [...checkouts.keys()].at(-1)
   const replacement = randomUUID()
   Object.assign(checkouts.get(checkoutId), { status: 'succeeded', subscription_id: replacement })
@@ -293,12 +297,12 @@ try {
   assert.equal((await state()).retention_ends_at, null, 'A stale period alone never starts deletion')
   const soloPath = `/api/workspaces/${second}/billing/checkout`
   await expect(post(owner.call, soloPath), 200, 'Solo workspace checkout')
-  assert.equal(checkoutLog.at(-1).min_units, 1)
+  assert.equal(checkoutLog.at(-1)[`min_${model}`], 1)
   checkouts.get([...checkouts.keys()].at(-1)).status = 'expired'
   await db.query('UPDATE workspaces SET billing_attempted_at = NULL WHERE id = $1', [second])
   await localBilling().refreshDue()
   assert.equal((await db.query('SELECT polar_checkout_id FROM workspaces WHERE id = $1', [second])).rows[0].polar_checkout_id, null)
-  console.log('PASS: Polar trial, concurrent checkout, retry, seat limits, portal, grace period, reconciliation and reactivation.')
+  console.log(`PASS: Polar (${model}) trial, concurrent checkout, retry, seat limits, portal, grace period, reconciliation and reactivation.`)
 } finally {
   await db.query('delete from "user" where email like $1', [`arrowclip-billing-%-${runId}@example.com`])
   await db.end()
