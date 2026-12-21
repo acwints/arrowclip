@@ -66,26 +66,26 @@ final class HostedShareTests: XCTestCase {
                        "https://arrowclip.com/app/?workspace=\(expired.id.uuidString.lowercased())&view=billing")
     }
 
-    func testNeverDiscardAnUploadAfterFinishStartsEvenWhenResponseIsLost() {
-        let id = UUID()
-        var draft = HostedDraft(id: id)
-        XCTAssertEqual(draft.discardableID, id)
-        draft.finishing = true
-        XCTAssertNil(draft.discardableID)
-    }
-
-    func testRecordingReceiptIsScopedToFileAccountAndWorkspace() {
-        let url = URL(fileURLWithPath: "/tmp/video.mp4")
+    @MainActor
+    func testLinkIsReusedOnlyForTheSameFileAccountAndWorkspace() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appendingPathComponent("video.mp4")
+        try Data("first".utf8).write(to: video)
+        let file = try HostedSharing.VideoFile(video)
         let workspace = UUID()
-        let date = Date()
-        func source(_ user: String, _ workspace: UUID, _ time: Date) -> HostedSource {
-            HostedSource(user: user, workspace: workspace, video: url, byteCount: 100, modifiedAt: time)
-        }
-        let receipt = [source("member", workspace, date): UUID()]
-        XCTAssertNotNil(receipt[source("member", workspace, date)])
-        XCTAssertNil(receipt[source("member", UUID(), date)])
-        XCTAssertNil(receipt[source("owner", workspace, date)])
-        XCTAssertNil(receipt[source("member", workspace, date.addingTimeInterval(1))])
+        let receipt = HostedSharing.Receipt(id: UUID(), user: "member", workspace: workspace,
+                                            byteCount: file.byteCount, modifiedAt: file.modifiedAt, title: "Clip")
+        try HostedSharing.write([receipt], in: folder)
+        let saved = try XCTUnwrap(HostedSharing.receipts(in: folder).first)
+
+        XCTAssertEqual(saved, receipt)
+        XCTAssertTrue(saved.matches(user: "member", workspace: workspace, file: file))
+        XCTAssertFalse(saved.matches(user: "owner", workspace: workspace, file: file))
+        XCTAssertFalse(saved.matches(user: "member", workspace: UUID(), file: file))
+        try Data("edited".utf8).write(to: video, options: .atomic)
+        XCTAssertFalse(saved.matches(user: "member", workspace: workspace, file: try HostedSharing.VideoFile(video)))
     }
 
     func testOnlySignedSessionCookieCanRestoreEmailLogin() {

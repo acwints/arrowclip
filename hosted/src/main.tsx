@@ -1,27 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, ApiError, loadRecording, post, watchToken, type User, type ViewerData } from './api'
+import { api, ApiError, loadShared, post, watchToken, type UploadingData, type User, type ViewerData } from './api'
 import { ConnectDesktop, SignIn } from './auth'
 import { Brand, ErrorMessage, formatClock, formatDay, Player, PlayerLoading, useAction } from './ui'
 import { Workspaces } from './workspaces'
 import './styles.css'
 
 function GuestRecording({ token }: { token: string }) {
-  const [recording, setRecording] = useState<ViewerData>()
+  const [recording, setRecording] = useState<ViewerData | UploadingData>()
   const [failure, setFailure] = useState<Error>()
   const [attempt, setAttempt] = useState(0)
   const playReported = useRef(false)
 
   useEffect(() => {
     const request = new AbortController()
-    loadRecording({ token }, request.signal).then(data => {
-      if (!request.signal.aborted) setRecording(data)
+    let timer: number | undefined
+    let waiting = false
+    const load = () => loadShared(token, request.signal).then(data => {
+      if (request.signal.aborted) return
+      setRecording(data)
+      waiting = data.uploading === true
+      if (waiting) timer = window.setTimeout(load, 3_000)
     }).catch(error => {
       if (request.signal.aborted) return
+      // A dropped connection while waiting is not a missing recording.
+      if (waiting && !(error instanceof ApiError && error.status < 500)) {
+        timer = window.setTimeout(load, 3_000)
+        return
+      }
       setRecording(undefined)
       setFailure(error)
     })
-    return () => request.abort()
+    void load()
+    return () => {
+      request.abort()
+      window.clearTimeout(timer)
+    }
   }, [token, attempt])
 
   useEffect(() => {
@@ -41,6 +55,7 @@ function GuestRecording({ token }: { token: string }) {
       {!paused && <button className="button start" type="button" onClick={reload}>Try Again</button>}
     </section> : recording ? <>
       <h1>{recording.title}</h1>
+      {recording.uploading ? <PlayerLoading>Still uploading. It will appear here when it’s ready.</PlayerLoading> :
       <Player videoUrl={recording.videoUrl} posterUrl={recording.posterUrl} transcript={recording.transcript} refresh={reload}
         onPlaying={() => {
           if (playReported.current) return
@@ -49,7 +64,7 @@ function GuestRecording({ token }: { token: string }) {
         }}>
         <span>{formatDay(recording.createdAt)}</span>
         {recording.durationSeconds && <span>{formatClock(recording.durationSeconds)}</span>}
-      </Player>
+      </Player>}
       <aside className="made-with">
         <p>Recorded With Arrowclip</p>
         <a className="button" href="/#download">Get The Free Recorder</a>

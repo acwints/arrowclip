@@ -4,7 +4,7 @@ An open-source screen recorder with on-screen drawing and live captions on macOS
 
 ## Arrowclip Hosted
 
-The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac, choose **Copy Share Link…** from the Arrowclip menu after recording. Sign in, choose a workspace, and confirm the upload. Arrowclip copies the unlisted viewing link when it is ready. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
+The optional hosted beta provides a private workspace library, browser playback, and revocable viewing links. On Mac, press **⌥⇧L** after recording, or choose **Copy Link** from the Arrowclip menu or the Library. The unlisted viewing link is copied right away and the video uploads in the background, so anyone who opens the link early sees that it’s still uploading. The first time, Arrowclip asks you to sign in. You can also upload an MP4 or WebM and a plain-text transcript from the browser. The planned subscription is **US$7.95 per seat per month**.
 
 [Open Hosted Workspace](https://arrowclip.com/app/) · [Run Hosted Locally](hosted/README.md) · [Product Plan](HOSTED_PLAN.md)
 
@@ -98,13 +98,13 @@ Every recording has the same layouts and editable captions. During a shortcut co
 
 When you stop, the video is on your clipboard with its captions and background. Arrowclip keeps a clean original beside it, so you can change them later: choose **Edit** on any recording in the Library, or **Edit Last Recording…** in the menu. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. **Save** copies the updated video. **Reset** restores the initial captions and background. Camera placement and drawings are part of the original.
 
-**Copy File** and **Share Link** use a compact copy with your edits and trim. **Export** renders them from the higher-quality original. Open **More actions** (…) to export SRT or WebVTT files. Recordings made with 0.4.0 or earlier have their captions in the video itself, so those captions can’t be changed.
+**Copy File** and **Copy Link** use a compact copy with your edits and trim. **Export** renders them from the higher-quality original. Open **More actions** (…) to export SRT or WebVTT files. Recordings made with 0.4.0 or earlier have their captions in the video itself, so those captions can’t be changed.
 
 ### Library
 
 Choose **Open Library** in the Arrowclip menu. Filter by **All** or **Kept**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) opens the recording controls.
 
-Open a recording and press **Space** to play or pause. Use **⌥↑** and **⌥↓** to move through the results and **⌘[** to return to the grid. Choose **Trim** (⌘T), move the start and end handles, then apply the trim. **Export** (⌘E) saves the selected range as an MP4. **Share Link** shares that range after confirmation. Choose **More actions** (…) → **Reset Trim** to restore full-length playback. The original file stays intact.
+Open a recording and press **Space** to play or pause. Use **⌥↑** and **⌥↓** to move through the results and **⌘[** to return to the grid. Choose **Trim** (⌘T), move the start and end handles, then apply the trim. **Export** (⌘E) saves the selected range as an MP4. **Copy Link** (⌘L) shares that range. If you edit a recording after sharing it, copy a new link; the old one keeps playing the earlier version. Choose **More actions** (…) → **Reset Trim** to restore full-length playback. The original file stays intact.
 
 ## Permissions
 
@@ -119,7 +119,7 @@ Arrowclip does not need Accessibility or Input Monitoring.
 
 ## Privacy
 
-Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. Desktop sharing sends the recording only after you confirm, and keeps the local copy. From the browser, you can separately choose to upload a transcript with your video.
+Recording and transcription run locally. If your language has no on-device speech model, there are no captions. macOS may download its speech model the first time. Arrowclip uploads a recording only when you copy its link, and keeps the local copy. Anyone with the link can watch it until you turn the link off in your workspace. From the browser, you can separately choose to upload a transcript with your video.
 
 ## Recordings
 

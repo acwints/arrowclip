@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// This Mac's signed session, separate from the browser session. The recorder
-/// does not touch Keychain until the user opens Share Recording.
+/// does not touch Keychain until the user copies a link or an upload needs to resume.
 enum HostedSession {
     private static var query: [String: Any] {
         [

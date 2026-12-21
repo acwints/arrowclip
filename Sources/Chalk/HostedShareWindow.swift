@@ -3,26 +3,21 @@ import SwiftUI
 
 @MainActor
 final class HostedShareWindow: NSObject, NSWindowDelegate {
-    private let api = HostedShareAPI()
+    private let sharing: HostedSharing
     private var window: NSWindow?
-    private let receipts = HostedReceipts()
-    var protectedFolder: URL? { model?.video.deletingLastPathComponent() }
     private var model: HostedShareModel?
 
-    @discardableResult
-    func show(video: URL, createdAt: Date, title: String? = nil, ownedDirectory: URL? = nil) -> Bool {
-        guard window == nil || model?.video == video else {
-            NSApp.activate(ignoringOtherApps: true)
-            window?.makeKeyAndOrderFront(nil)
-            return false
-        }
+    init(sharing: HostedSharing) { self.sharing = sharing }
+
+    /// Signs in and picks a workspace. `copyLink` runs once sharing is ready; without it this only manages the account.
+    func show(copyLink: (() -> Void)? = nil) {
         if window == nil {
-            let model = HostedShareModel(api: api, receipts: receipts, video: video, createdAt: createdAt, title: title, ownedDirectory: ownedDirectory)
+            let model = HostedShareModel(sharing: sharing, copyLink: copyLink) { [weak self] in self?.window?.close() }
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 460, height: 396),
+                contentRect: NSRect(x: 0, y: 0, width: 440, height: 280),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false
             )
-            window.title = "Share Recording"
+            window.title = "Sharing"
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentView = NSHostingView(rootView: HostedShareView(model: model) { [weak window] in
@@ -33,14 +28,14 @@ final class HostedShareWindow: NSObject, NSWindowDelegate {
             self.window = window
             self.model = model
             model.loadWorkspaces()
+        } else if let copyLink {
+            model?.copyLink = copyLink
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        return true
     }
 
-    // Keep an in-flight upload alive without capturing the share sheet or
-    // replacing a subsequent recording on the clipboard.
+    // Keep a sign-in going without capturing its window.
     func hideForRecording() {
         guard let model else { return }
         model.backgrounded = true
@@ -61,112 +56,46 @@ final class HostedShareWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// Cache the server ID, never the viewing token. A workspace change, account
-/// switch, trim, or changed source must never return another clip's link.
-struct HostedSource: Hashable {
-    let user: String
-    let workspace: UUID
-    let video: URL
-    let byteCount: Int
-    let modifiedAt: Date
-}
-
-@MainActor
-final class HostedReceipts {
-    var recordings: [HostedSource: UUID] = [:]
-}
-
-struct HostedDraft {
-    let id: UUID
-    var finishing = false
-    // A missing finish response may mean the server already saved the video.
-    var discardableID: UUID? { finishing ? nil : id }
-}
-
 @MainActor
 private final class HostedShareModel: ObservableObject {
-    enum Step { case loading, signIn, browser, email, code, workspace, uploading, shared }
+    enum Step { case loading, signIn, browser, email, code, workspace }
 
     @Published private(set) var step: Step = .loading
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     @Published private(set) var workspaces: [HostedWorkspace] = []
-    @Published private(set) var draft: HostedDraft?
     @Published private(set) var account: HostedUser?
-    @Published private(set) var needsNewLink = false
-    @Published private var file: VideoFile?
-    private let receipts: HostedReceipts
-    var backgrounded = false {
-        didSet {
-            if backgrounded {
-                copied = false
-                autoCopy = false
-            }
-        }
-    }
-    private var autoCopy = true
-    @Published private(set) var link: URL?
-    @Published private(set) var copied = false
-    @Published private(set) var progress: Double = 0
     @Published private(set) var signInMethods: HostedSignInMethods?
     @Published private(set) var browserCode = ""
     @Published var email = ""
     @Published var code = ""
-    @Published var title: String
-    @Published var workspaceName = ""
-    @Published var selectedWorkspace: UUID? {
-        didSet { needsNewLink = false; error = nil }
-    }
+    @Published var selectedWorkspace: UUID?
+    @Published var copyLink: (() -> Void)?
+    var backgrounded = false
 
     var workspace: HostedWorkspace? { workspaces.first { $0.id == selectedWorkspace } }
-    private var source: HostedSource? {
-        guard let account, let selectedWorkspace, let file else { return nil }
-        return HostedSource(user: account.id, workspace: selectedWorkspace, video: video,
-                            byteCount: file.byteCount, modifiedAt: file.modifiedAt)
-    }
-    private var recording: UUID? { source.flatMap { receipts.recordings[$0] } }
-    var uploaded: Bool { recording != nil }
 
-    var actionTitle: String {
-        if needsNewLink { return "Create New Link" }
-        if uploaded { return "Copy Link" }
-        return draft == nil ? "Upload and Copy Link" : "Retry and Copy Link"
-    }
-
-    let video: URL
-    let ownedDirectory: URL?
-    private let api: HostedShareAPI
+    private let sharing: HostedSharing
+    private var api: HostedShareAPI { sharing.api }
+    private let close: () -> Void
     private var task: Task<Void, Never>?
     private var dismissed = false
 
-    private struct VideoFile: Equatable {
-        let byteCount: Int
-        let modifiedAt: Date
-    }
-
-    init(api: HostedShareAPI, receipts: HostedReceipts, video: URL, createdAt: Date, title: String?, ownedDirectory: URL?) {
-        self.api = api
-        self.receipts = receipts
-        self.video = video
-        self.ownedDirectory = ownedDirectory
-        self.title = title ?? "Screen Recording · \(createdAt.formatted(date: .abbreviated, time: .shortened))"
-    }
-
-    deinit {
-        if let ownedDirectory { try? FileManager.default.removeItem(at: ownedDirectory) }
+    init(sharing: HostedSharing, copyLink: (() -> Void)?, close: @escaping () -> Void) {
+        self.sharing = sharing
+        self.copyLink = copyLink
+        self.close = close
     }
 
     func loadWorkspaces() {
-        run {
-            try await self.refreshWorkspaces()
-        }
+        run { try await self.refreshWorkspaces() }
     }
 
     func signOut() {
         run {
             self.step = .loading
             self.clearAccount()
-            await self.api.signOut()
+            await self.sharing.signOut()
             try await self.refreshWorkspaces()
         }
     }
@@ -177,8 +106,15 @@ private final class HostedShareModel: ObservableObject {
         workspaces = []
         email = ""
         code = ""
-        link = nil
-        copied = false
+    }
+
+    /// Save the choice, then copy the link that was asked for.
+    func finish() {
+        guard let account, let workspace, !workspace.paused else { return }
+        sharing.select(workspace.id, for: account.id)
+        let copyLink = copyLink
+        close()
+        copyLink?()
     }
 
     func openBrowserSignIn() {
@@ -192,7 +128,7 @@ private final class HostedShareModel: ObservableObject {
                     throw HostedShareFailure(message: "Could not open your browser. Try again.")
                 }
                 try await self.api.finishBrowserSignIn(signIn)
-                try await self.refreshWorkspaces()
+                try await self.refreshWorkspaces(afterSignIn: true)
             } catch {
                 self.step = .signIn
                 throw error
@@ -215,7 +151,7 @@ private final class HostedShareModel: ObservableObject {
         run {
             try await self.api.signIn(email: self.email, code: digits)
             self.code = ""
-            try await self.refreshWorkspaces()
+            try await self.refreshWorkspaces(afterSignIn: true)
         }
     }
 
@@ -225,26 +161,21 @@ private final class HostedShareModel: ObservableObject {
         step = .email
     }
 
-    private func refreshWorkspaces() async throws {
+    private func refreshWorkspaces(afterSignIn: Bool = false) async throws {
         step = .loading
         do {
             let user = try await api.account()
-            let listed = try await api.workspaces()
+            var listed = try await api.workspaces()
+            if listed.isEmpty { listed = [try await api.createWorkspace(name: nil)] }
             try Task.checkCancellation()
-            let current = try readVideoFile()
-            if draft != nil, file != current || user.id != account?.id || !listed.contains(where: { $0.id == selectedWorkspace }) {
-                discardDraft()
-            }
             workspaces = listed
             account = user
-            file = current
-            let saved = UserDefaults.standard.string(forKey: "lastHostedWorkspace.\(user.id)").flatMap(UUID.init(uuidString:))
-            if let selectedWorkspace, listed.contains(where: { $0.id == selectedWorkspace }) {
-                self.selectedWorkspace = selectedWorkspace
-            } else {
-                selectedWorkspace = HostedWorkspace.preferred(listed, previous: saved)
+            if workspace == nil {
+                selectedWorkspace = HostedWorkspace.preferred(listed, previous: sharing.workspace(for: user.id))
             }
             step = .workspace
+            // Someone who just signed in to copy a link has nothing left to decide.
+            if afterSignIn, copyLink != nil, listed.count == 1 { finish() }
         } catch let failure as HostedShareFailure where failure.status == 401 {
             clearAccount()
             let available = try await api.signInMethods()
@@ -260,132 +191,9 @@ private final class HostedShareModel: ObservableObject {
         trimmedCode.utf8.count == 6 && trimmedCode.utf8.allSatisfy { (48...57).contains($0) }
     }
 
-    var canUpload: Bool {
-        let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return workspace?.paused != true && (uploaded || (1...200).contains(label.unicodeScalars.count))
-            && (selectedWorkspace != nil || (1...100).contains(name.unicodeScalars.count))
-    }
-
-    func upload() {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let existingOnly = uploaded && !needsNewLink
-        autoCopy = true
-        run {
-            let file = try self.readVideoFile()
-            guard file.byteCount <= HostedShareAPI.maxVideoBytes else {
-                throw HostedShareFailure(message: "This recording is over the 1 GB upload limit.")
-            }
-            guard self.file == file else {
-                self.discardDraft()
-                self.file = file
-                self.needsNewLink = false
-                self.link = nil
-                self.step = .workspace
-                throw HostedShareFailure(message: "The local recording changed. Check it before sharing.")
-            }
-            self.step = .uploading
-            self.progress = self.uploaded ? 1 : 0
-            self.link = nil
-            self.copied = false
-            do {
-                if self.selectedWorkspace == nil {
-                    let created = try await self.api.createWorkspace(name: name)
-                    self.workspaces = [created]
-                    self.selectedWorkspace = created.id
-                }
-                guard let source = self.source else { throw HostedShareFailure(message: "Select a workspace.") }
-                let id: UUID
-                if let recorded = self.recording {
-                    id = recorded
-                } else {
-                    id = try await self.saveRecording(source, title: title)
-                    self.receipts.recordings[source] = id
-                    self.draft = nil
-                }
-                try Task.checkCancellation()
-                UserDefaults.standard.set(source.workspace.uuidString, forKey: "lastHostedWorkspace.\(source.user)")
-                let link = try await self.api.shareLink(id, existingOnly: existingOnly)
-                try Task.checkCancellation()
-                self.needsNewLink = false
-                self.link = link
-                self.step = .shared
-                if self.autoCopy { self.copyLink() }
-            } catch let failure as HostedShareFailure where failure.status == 401 {
-                self.discardDraft()
-                self.clearAccount()
-                try await self.refreshWorkspaces()
-                throw HostedShareFailure(message: "Your session expired. Sign in again to share.")
-            } catch let failure as HostedShareFailure where failure.status == 402 {
-                try await self.refreshWorkspaces()
-                if self.workspace?.paused != true { throw failure }
-            } catch let failure as HostedShareFailure where failure.status == 409 && existingOnly {
-                self.needsNewLink = true
-                self.step = .workspace
-                throw HostedShareFailure(message: "The viewing link is no longer available. Create a new link to share again.")
-            } catch {
-                if let failure = error as? HostedShareFailure, failure.status == 404, let source = self.source {
-                    self.receipts.recordings[source] = nil
-                    self.draft = nil
-                    self.needsNewLink = false
-                    try await self.refreshWorkspaces()
-                } else {
-                    self.step = .workspace
-                }
-                throw error
-            }
-        }
-    }
-
-    private func saveRecording(_ source: HostedSource, title: String) async throws -> UUID {
-        let id: UUID
-        if let draft {
-            id = draft.id
-        } else {
-            let preview = await HostedVideoPreview.read(video)
-            id = try await api.createRecording(in: source.workspace, title: title,
-                                               byteCount: source.byteCount, duration: preview.duration)
-            draft = HostedDraft(id: id)
-            if let poster = preview.poster { try? await api.uploadPoster(id, bytes: poster) }
-        }
-        try await api.uploadRecording(id, file: video, byteCount: source.byteCount) { [weak self] value in
-            await self?.updateProgress(value)
-        }
-        guard try readVideoFile() == file else {
-            discardDraft()
-            throw HostedShareFailure(message: "The local recording changed during upload. Start a new upload.")
-        }
-        try Task.checkCancellation()
-        draft?.finishing = true
-        try await api.finishRecording(id)
-        return id
-    }
-
-    private func readVideoFile() throws -> VideoFile {
-        var currentVideo = video
-        currentVideo.removeAllCachedResourceValues()
-        guard let file = try? currentVideo.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey]),
-              file.isRegularFile == true, let byteCount = file.fileSize, byteCount > 0,
-              let modifiedAt = file.contentModificationDate else {
-            throw HostedShareFailure(message: "The local recording is missing.")
-        }
-        return VideoFile(byteCount: byteCount, modifiedAt: modifiedAt)
-    }
-
-    private func updateProgress(_ value: Double) { progress = value }
-
-    private func copyLink() {
-        guard let link else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        copied = pasteboard.setString(link.absoluteString, forType: .string)
-    }
-
     func dismiss() {
         dismissed = true
         task?.cancel()
-        discardDraft()
     }
 
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {
@@ -396,23 +204,14 @@ private final class HostedShareModel: ObservableObject {
             defer {
                 busy = false
                 task = nil
-                if dismissed { discardDraft() }
             }
             do {
                 try await operation()
             } catch let failure {
                 guard !dismissed else { return }
-                error = (failure as? HostedShareFailure)?.message ?? "Could not complete sharing. Try again."
+                error = (failure as? HostedShareFailure)?.message ?? "Could not connect to Arrowclip. Try again."
             }
         }
-    }
-
-    private func discardDraft() {
-        let pending = draft?.discardableID
-        draft = nil
-        guard let draftID = pending else { return }
-        // The upload task might be cancelled; discarding needs a separate request.
-        Task { [api] in try? await api.discardRecording(draftID) }
     }
 }
 
@@ -428,7 +227,8 @@ private struct HostedShareView: View {
                     if model.busy { ProgressView("Loading Workspace…") }
                 case .signIn:
                     if model.signInMethods?.google == true {
-                        Text("Sign in to upload this recording and copy a viewing link.")
+                        Text(model.copyLink == nil ? "Sign in to share recordings with a link."
+                             : "Sign in once to share recordings with a link. Anyone with a link can watch its video.")
                         if model.signInMethods?.emailCode == true {
                             Button("Use an Email Code", action: model.changeEmail)
                                 .disabled(model.busy)
@@ -455,20 +255,6 @@ private struct HostedShareView: View {
                         .disabled(model.busy)
                 case .workspace:
                     shareDetails
-                case .uploading:
-                    ProgressView(model.progress < 1 ? "Uploading video…" : "Creating viewing link…",
-                                 value: model.progress, total: 1)
-                    Text(model.title).lineLimit(2).foregroundStyle(.secondary)
-                case .shared:
-                    Text(model.title).lineLimit(2)
-                    Text(model.copied ? "Link Copied" : "Viewing Link")
-                        .font(ArrowclipTheme.display(18))
-                    if let link = model.link {
-                        Text(link.absoluteString)
-                            .font(.callout.monospaced())
-                            .lineLimit(2)
-                            .textSelection(.enabled)
-                    }
                 }
             }
             if let error = model.error {
@@ -477,7 +263,7 @@ private struct HostedShareView: View {
             Spacer(minLength: 0)
             HStack {
                 Spacer()
-                Button(model.step == .shared ? "Done" : "Cancel", action: close)
+                Button("Cancel", action: close)
                     .keyboardShortcut(.cancelAction)
                 primaryButton.buttonStyle(ArrowclipActionStyle())
             }
@@ -485,7 +271,7 @@ private struct HostedShareView: View {
         .font(ArrowclipTheme.body(14))
         .foregroundStyle(ArrowclipTheme.ink)
         .padding(24)
-        .frame(minWidth: 400, minHeight: 240)
+        .frame(minWidth: 400, minHeight: 200)
     }
 
     private var shareDetails: some View {
@@ -495,15 +281,7 @@ private struct HostedShareView: View {
                 Spacer()
                 Button("Sign Out", action: model.signOut)
             }
-            .disabled(model.draft != nil)
-            if model.uploaded {
-                Text(model.title).lineLimit(1)
-            } else {
-                TextField("Recording Title", text: $model.title).disabled(model.draft != nil)
-            }
-            if model.workspaces.isEmpty {
-                TextField("New Workspace Name", text: $model.workspaceName)
-            } else if model.workspaces.count == 1, let workspace = model.workspaces.first {
+            if model.workspaces.count == 1, let workspace = model.workspaces.first {
                 LabeledContent("Workspace", value: workspace.name)
             } else {
                 ScrollView {
@@ -516,7 +294,6 @@ private struct HostedShareView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 100)
-                .disabled(model.draft != nil)
             }
             if let workspace = model.workspace, workspace.paused {
                 HStack {
@@ -530,7 +307,7 @@ private struct HostedShareView: View {
                     Button("Refresh", action: model.loadWorkspaces)
                 }
             } else {
-                Text("Anyone with the viewing link can watch this video.")
+                Text("Anyone with a link can watch its video.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -559,19 +336,16 @@ private struct HostedShareView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.busy || !model.canSignIn)
         case .workspace:
-            Button(model.actionTitle, action: model.upload)
+            Button(model.copyLink == nil ? "Save" : "Copy Link", action: model.finish)
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.busy || !model.canUpload)
-        case .shared:
-            Button("Copy Link", action: model.upload)
-                .keyboardShortcut(.defaultAction)
+                .disabled(model.busy || model.workspace?.paused != false)
         case .loading:
             if model.error != nil {
                 Button("Retry", action: model.loadWorkspaces)
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy)
             }
-        case .browser, .uploading:
+        case .browser:
             EmptyView()
         }
     }

@@ -91,8 +91,8 @@ export function CopyLink({ url, label = 'Viewing Link', fresh = false }: { url: 
   </div>
 }
 
-export function PlayerLoading() {
-  return <div className="player-loading" role="status">Loading Recording…</div>
+export function PlayerLoading({ children = 'Loading Recording…' }: { children?: ReactNode }) {
+  return <div className="player-loading" role="status">{children}</div>
 }
 
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]

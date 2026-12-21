@@ -179,9 +179,10 @@ actor HostedShareAPI {
         try decode([HostedWorkspace].self, from: await request("workspaces"))
     }
 
-    func createWorkspace(name: String) async throws -> HostedWorkspace {
-        let data = try await request("workspaces", method: "POST", body: ["name": name])
-        return HostedWorkspace(id: try decode(UUID.self, from: data), name: name, role: "owner", access: "trial")
+    /// Without a name, the server names it after the account.
+    func createWorkspace(name: String?) async throws -> HostedWorkspace {
+        let data = try await request("workspaces", method: "POST", body: name.map { ["name": $0] } ?? [:])
+        return HostedWorkspace(id: try decode(UUID.self, from: data), name: name ?? "My Workspace", role: "owner", access: "trial")
     }
 
     func createRecording(in workspace: UUID, title: String, byteCount: Int, duration: Double?) async throws -> UUID {

@@ -15,6 +15,9 @@ const partSize = 8 * 1024 * 1024
 const linkLifetime = 10 * 60
 const videoTypes = ['video/mp4', 'video/webm']
 
+// A viewing link can be shared while its video is still uploading, until that upload expires.
+const watchable = "(r.status = 'ready' OR r.created_at > now() - interval '24 hours') AND r.discarded_at IS NULL"
+
 const missingRecording = () => error(404, 'Recording unavailable.')
 const partBytes = (byteSize, number) => Math.min(partSize, byteSize - (number - 1) * partSize)
 const storedObject = (storage, recording, name) => ({
@@ -348,7 +351,7 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
     const replace = options?.replace === true
     const token = await transaction(pool, async db => {
       const recording = await managedRecording(db, paramId(c, 'id'), c.get('user').id)
-      if (recording.discarded_at || recording.status !== 'ready') throw missingRecording()
+      checkPending(recording)
       billing.requireUsable(recording)
       if (recording.share_token_hash && !replace) {
         const current = recording.share_token_sealed && sealer.open(recording.share_token_sealed)
@@ -388,15 +391,18 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
       )`
       const { rows: [recording] } = await db.query(
         `SELECT r.id, r.workspace_id, r.title, r.transcript, r.content_type, r.created_at, r.duration_seconds,
-                r.has_poster, r.view_count, ${billingColumns}
+                r.status, r.has_poster, r.view_count, ${billingColumns}
          FROM recordings r JOIN workspaces w ON w.id = r.workspace_id
-         WHERE ${filter} AND r.status = 'ready' AND r.discarded_at IS NULL FOR SHARE OF r`,
+         WHERE ${filter} AND ${token ? watchable : "r.status = 'ready' AND r.discarded_at IS NULL"} FOR SHARE OF r`,
         token ? [digest(token)] : [id, session.user.id],
       )
       if (!recording) throw missingRecording()
       // Members keep access to a paused workspace so they can watch and download what they made.
       if (token && billing.access(recording) === 'paused') {
         throw error(402, 'This recording is paused. Its workspace needs an active Arrowclip subscription.')
+      }
+      if (recording.status !== 'ready') {
+        return { title: recording.title, createdAt: recording.created_at, uploading: true }
       }
       const video = videoObject(storage, recording)
       const shared = {
@@ -438,11 +444,17 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
   async function sharedRecording(token) {
     if (!linkToken.test(token)) return null
     const { rows: [recording] } = await pool.query(
-      `SELECT r.id, r.workspace_id, r.title, r.has_poster, ${billingColumns}
+      `SELECT r.id, r.workspace_id, r.title, r.status, r.has_poster, ${billingColumns}
        FROM recordings r JOIN workspaces w ON w.id = r.workspace_id
-       WHERE r.share_token_hash = $1 AND r.status = 'ready' AND r.discarded_at IS NULL`, [digest(token)],
+       WHERE r.share_token_hash = $1 AND ${watchable}`, [digest(token)],
     )
-    return recording && billing.access(recording) !== 'paused' ? recording : null
+    if (!recording || billing.access(recording) === 'paused') return null
+    // Chat apps read the preview once, often before the video finishes uploading.
+    if (recording.status !== 'ready' && !recording.has_poster) {
+      const poster = await send(storage, new HeadObjectCommand(posterObject(storage, recording)), ['NotFound', 'NoSuchKey'])
+      recording.has_poster = Boolean(poster && poster.ContentLength <= maxPosterBytes)
+    }
+    return recording
   }
 
   // Link previews: chat and social apps read this page in place of the viewer, which needs scripts.

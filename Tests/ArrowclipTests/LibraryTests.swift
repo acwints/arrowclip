@@ -49,7 +49,7 @@ final class LibraryTests: XCTestCase {
     @MainActor func testClosingInspectorAllowsFinalReadsWithoutReopeningDraft() throws {
         _ = NSApplication.shared
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let model = LibraryModel(store: RecordingStore(root: root)) { _, _, _, _ in }
+        let model = LibraryModel(store: RecordingStore(root: root)) { _ in false }
         model.selection = root
         let original = CreatorEdit(layout: .screen, cues: [])
         model.draft = original
@@ -71,7 +71,7 @@ final class LibraryTests: XCTestCase {
         let folder = try store.makeFolder(date: info.createdAt)
         try Data().write(to: folder.appendingPathComponent(RecordingStore.videoName))
         try store.finish(folder: folder, info: info, contactSheetJPEG: nil)
-        let model = LibraryModel(store: store) { _, _, _, _ in XCTFail("Unexpected share") }
+        let model = LibraryModel(store: store) { _ in XCTFail("Unexpected share"); return false }
         model.refresh()
         XCTAssertNil(model.selection)
         model.rename("  Tutorial  ", clip: try XCTUnwrap(model.clips.first))

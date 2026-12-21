@@ -162,11 +162,12 @@ public struct RecordingStore: Sendable {
 
     /// Retains kept or trimmed recordings and the newest `keep` other finished recordings.
     /// Unfinished folders older than an hour are also cleaned up.
-    public func prune(keep: Int = RecordingStore.keepLatest, protecting folder: URL? = nil) {
+    public func prune(keep: Int = RecordingStore.keepLatest, protecting folders: [URL] = []) {
         let fm = FileManager.default
         // A file URL from the library may have a different parent spelling (/var vs /private/var).
+        let protected = Set(folders.map(\.lastPathComponent))
         let candidates = recordings().filter {
-            $0.lastPathComponent != folder?.lastPathComponent && !preservesOriginal(at: $0)
+            !protected.contains($0.lastPathComponent) && !preservesOriginal(at: $0)
         }
         for old in candidates.dropFirst(keep) { try? fm.removeItem(at: old) }
         guard let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles]) else {

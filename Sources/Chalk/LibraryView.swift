@@ -8,6 +8,7 @@ private typealias Theme = ArrowclipTheme
 
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
+    @ObservedObject var sharing: HostedSharing
     let record: () -> Void
     @State private var query = ""
     @State private var filter = Filter.all
@@ -246,8 +247,13 @@ struct LibraryView: View {
                                 name = clip.title
                                 renameTarget = clip
                             }
-                        Text(clip.info.createdAt.formatted(date: .abbreviated, time: .shortened))
-                            .font(Theme.body(13)).foregroundStyle(Theme.muted)
+                        HStack(spacing: 6) {
+                            Text(clip.info.createdAt.formatted(date: .abbreviated, time: .shortened))
+                            if let progress = sharing.progress[clip.id.lastPathComponent] {
+                                Text("· Uploading \(Int(progress * 100))%").monospacedDigit()
+                            }
+                        }
+                        .font(Theme.body(13)).foregroundStyle(Theme.muted)
                     }
                     Spacer(minLength: 0)
                     if model.draft == nil {
@@ -267,8 +273,10 @@ struct LibraryView: View {
                             }
                         } label: { Image(systemName: "ellipsis.circle").frame(width: 32, height: 36) }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(Theme.ink).help("More actions")
-                        Button("Share Link", systemImage: "link", action: model.shareSelection)
-                            .buttonStyle(ArrowclipActionStyle()).disabled(model.duration == nil)
+                        Button(model.linkCopied ? "Link Copied" : "Copy Link", systemImage: model.linkCopied ? "checkmark" : "link",
+                               action: model.shareSelection)
+                            .buttonStyle(ArrowclipActionStyle()).disabled(model.duration == nil || model.linking)
+                            .keyboardShortcut("l").help("Copy Link (⌘L)")
                     }
                 }
                 .disabled(model.isBusy)

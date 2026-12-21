@@ -35,7 +35,10 @@ export type Recording = {
   duration_seconds: number | null
   poster_url: string | null
 }
+/** What a viewing link returns while its video is still uploading. */
+export type UploadingData = { title: string; createdAt: string; uploading: true }
 export type ViewerData = {
+  uploading?: undefined
   title: string
   transcript: string | null
   createdAt: string
@@ -87,8 +90,12 @@ export function watchToken() {
     ?? new URLSearchParams(window.location.hash.slice(1)).get('watch')
 }
 
-export function loadRecording(target: { token: string } | { recordingId: string }, signal: AbortSignal) {
+export function loadRecording(target: { recordingId: string }, signal: AbortSignal) {
   return api<ViewerData>('/view-recording', { method: 'POST', body: JSON.stringify(target), signal })
+}
+
+export function loadShared(token: string, signal: AbortSignal) {
+  return api<ViewerData | UploadingData>('/view-recording', { method: 'POST', body: JSON.stringify({ token }), signal })
 }
 
 export function daysLeft(until: string) {

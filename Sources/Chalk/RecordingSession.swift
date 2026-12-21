@@ -12,7 +12,7 @@ import SwiftUI
 /// - Stopping writes the recording folder (see `RecordingStore`) and copies the `.mp4` to the clipboard.
 @MainActor
 final class RecordingSession {
-    var protectedFolder: (() -> URL?)?
+    var protectedFolders: (() -> [URL])?
     var onIdle: (() -> Void)?
     var onActiveChanged: ((Bool) -> Void)?
     var onPermissionRequired: (() -> Void)?
@@ -344,9 +344,9 @@ final class RecordingSession {
                 let mb = Double(lastSavedBytes) / 1_000_000
                 let size = mb >= 1 ? String(format: " · %.0f MB", mb) : ""
                 if lastSavedBytes > 50_000_000 {
-                    showToast("Video copied (\(time)\(size)) — use Copy Share Link for >50 MB")
+                    showToast("Video copied (\(time)\(size)) — large file, ⌥⇧L for a link")
                 } else {
-                    showToast("Video copied (\(time)\(size)) — ⌘V to paste")
+                    showToast("Video copied (\(time)\(size)) — ⌘V to paste, ⌥⇧L for a link")
                 }
             }
         }
@@ -437,7 +437,7 @@ final class RecordingSession {
         copyTask?.cancel()
         do {
             try store.finish(folder: take.folder, info: info, contactSheetJPEG: recorded.contactSheetJPEG)
-            store.prune(protecting: protectedFolder?())
+            store.prune(protecting: protectedFolders?() ?? [])
             onRecordingSaved?(take.folder)
         } catch {
             Log.write("session: could not write recording files: \(error)")

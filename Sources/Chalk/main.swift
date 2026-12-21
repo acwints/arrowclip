@@ -14,21 +14,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var settings = SettingsWindowController { [weak self] in
         self?.onboarding.show(reason: .welcome)
     }
-    private let hostedShare = HostedShareWindow()
-    private lazy var library = LibraryWindow(store: session.store, record: { [weak self] in
+    private let sharing = HostedSharing()
+    private lazy var hostedShare = HostedShareWindow(sharing: sharing)
+    private lazy var library = LibraryWindow(store: session.store, sharing: sharing, record: { [weak self] in
         guard let self, !self.session.isBusy else { return false }
         self.newRecording()
         return self.session.isActive
-    }) { [weak self] video, date, title, directory in
-        guard let self, !self.session.isBusy else {
-            let message = self?.session.isFinishing == true
-                ? "Wait for the recording to finish saving before sharing."
-                : "Stop recording before sharing this clip."
-            throw HostedShareFailure(message: message)
-        }
-        guard self.hostedShare.show(video: video, createdAt: date, title: title, ownedDirectory: directory) else {
-            throw HostedShareFailure(message: "Close the current Share Recording window and try again.")
-        }
+    }) { [weak self] folder in
+        await self?.copyLink(for: folder) ?? false
     }
     private var item: NSStatusItem!
     private var updateTask: Task<Void, Never>?
@@ -42,10 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let discardItem = NSMenuItem(title: "Discard Recording", action: #selector(discard), keyEquivalent: "")
     private let transcriptItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyTranscript), keyEquivalent: "")
     private let editItem = NSMenuItem(title: "Edit Last Recording…", action: #selector(editLastRecording), keyEquivalent: "")
-    private let shareItem = NSMenuItem(title: "Copy Share Link…", action: #selector(shareLastRecording), keyEquivalent: "")
+    private let shareItem = NSMenuItem(title: "Copy Link", action: #selector(shareLastRecording), keyEquivalent: "l")
+    private let uploadItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
 
-    private enum HotkeyID: UInt32 { case recordDesktop = 1, recordPortrait, stop, draw, escape }
+    private enum HotkeyID: UInt32 { case recordDesktop = 1, recordPortrait, stop, draw, escape, link }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Paths.ensure()
@@ -72,12 +66,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         editItem.target = self
         menu.addItem(editItem)
         shareItem.target = self
+        shareItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(shareItem)
+        menu.addItem(uploadItem)
         menu.addItem(withTitle: "Open Workspace…", action: #selector(openWorkspace), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Open Recordings Folder", action: #selector(openRecordings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Setup Guide…", action: #selector(openOnboarding), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Sharing Account…", action: #selector(openSharingAccount), keyEquivalent: "").target = self
         updateItem.target = self
         menu.addItem(updateItem)
         loginItem.target = self
@@ -87,7 +84,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         configureMainMenu()
 
-        session.protectedFolder = { [weak self] in self?.hostedShare.protectedFolder }
+        session.protectedFolders = { [weak self] in self?.sharing.uploadingFolders ?? [] }
+        sharing.onMessage = { [weak self] message in
+            // Messages would show up in a recording.
+            guard let self, !self.session.isBusy else { return }
+            self.session.showToast(message)
+        }
+        sharing.folders = { [weak self] in self?.session.store.recordings() ?? [] }
+        sharing.resumeUploads()
         session.onIdle = { [weak self] in
             self?.hostedShare.restoreAfterRecording()
             self?.library.restoreAfterRecording()
@@ -112,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         hotkeys.register(id: HotkeyID.stop.rawValue, keyCode: kVK_ANSI_A, modifiers: controlKey | shiftKey) { [weak self] in
             self?.session.finish()
+        }
+        hotkeys.register(id: HotkeyID.link.rawValue, keyCode: kVK_ANSI_L, modifiers: optionKey | shiftKey) { [weak self] in
+            self?.shareLastRecording()
         }
         hotkeys.register(id: HotkeyID.draw.rawValue, keyCode: kVK_ANSI_D, modifiers: optionKey | shiftKey) { [weak self] in
             guard let self else { return }
@@ -144,6 +151,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if sharing.isUploading {
+            let alert = NSAlert()
+            alert.messageText = "A shared recording is still uploading."
+            alert.informativeText = "Its link won’t play until the upload finishes. It resumes the next time you open Arrowclip."
+            alert.addButton(withTitle: "Keep Uploading")
+            alert.addButton(withTitle: "Quit")
+            NSApp.activate()
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
         guard session.isBusy else { return .terminateNow }
         let waiting = session.finishForQuit {
             sender.reply(toApplicationShouldTerminate: true)
@@ -196,6 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         transcriptItem.isEnabled = !busy && lastTranscript() != nil
         shareItem.isEnabled = !busy && latestRecording() != nil
         editItem.isEnabled = shareItem.isEnabled
+        uploadItem.isHidden = !sharing.isUploading
+        uploadItem.title = "Uploading \(Int((sharing.overallProgress ?? 0) * 100))%"
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -246,19 +264,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func shareLastRecording() {
         guard !session.isBusy, let recording = latestRecording() else { return }
-        let details = session.store.libraryDetails(at: recording.folder)
-        if RenderedClip.ready(in: recording.folder, recipe: .init(info: recording.info, details: details)) == nil {
-            session.showToast("Preparing video…")
-        }
-        Task {
-            do {
-                let file = try await RenderedClip.file(in: recording.folder, info: recording.info, details: details)
-                hostedShare.show(video: file, createdAt: recording.info.createdAt, title: details.title)
-            } catch {
-                Log.write("share: could not prepare video: \(error)")
-                session.showToast("Couldn’t prepare this video")
+        Task { await copyLink(for: recording.folder) }
+    }
+
+    /// Copies a viewing link and leaves the upload running. Returns false when nothing was copied.
+    @discardableResult
+    private func copyLink(for folder: URL, replacingRevoked: Bool = false) async -> Bool {
+        guard let info = session.store.info(at: folder) else { return false }
+        let details = session.store.libraryDetails(at: folder)
+        // Messages would show up in a recording.
+        let toast = { [session] (message: String) in if !session.isBusy { session.showToast(message) } }
+        let latest = latestRecording()?.folder
+        toast(RenderedClip.ready(in: folder, recipe: .init(info: info, details: details)) == nil
+            ? "Preparing video…" : "Creating link…")
+        do {
+            let file = try await RenderedClip.file(in: folder, info: info, details: details)
+            // Window titles can be private, so they never become the public title.
+            let date = info.createdAt.formatted(date: .abbreviated, time: .shortened)
+            let clip = HostedSharing.Clip(
+                folder: folder, file: file, title: details.title ?? "Screen Recording · \(date)",
+                duration: LibraryClip(id: folder, info: info, details: details).length
+            )
+            let url = try await sharing.link(for: clip, replacingRevoked: replacingRevoked)
+            guard latestRecording()?.folder == latest else {
+                // A newer recording is on the clipboard now; leave it there.
+                toast("Link ready — copy it again")
+                return false
             }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            toast(sharing.progress[folder.lastPathComponent] == nil ? "Link copied" : "Link copied — uploading")
+            return true
+        } catch HostedSharing.LinkError.setup {
+            hostedShare.show { [weak self] in Task { await self?.copyLink(for: folder) } }
+        } catch HostedSharing.LinkError.revoked {
+            let alert = NSAlert()
+            alert.messageText = "This recording’s link no longer works."
+            alert.addButton(withTitle: "Create New Link")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate()
+            if alert.runModal() == .alertFirstButtonReturn { return await copyLink(for: folder, replacingRevoked: true) }
+        } catch {
+            Log.write("share: \(error)")
+            toast((error as? HostedShareFailure)?.message ?? "Couldn’t create a link. Check your connection.")
         }
+        return false
     }
 
     @objc private func editLastRecording() {
@@ -273,6 +323,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             await ReleaseCheck.check()
         }
     }
+
+    @objc private func openSharingAccount() { hostedShare.show() }
 
     @objc private func openWorkspace() {
         NSWorkspace.shared.open(HostedShareAPI.origin.appendingPathComponent("app/"))

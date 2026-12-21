@@ -6,17 +6,20 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class LibraryWindow: NSObject, NSWindowDelegate {
-    typealias Share = (URL, Date, String?, URL?) throws -> Void
+    /// Copies a viewing link for the recording in this folder; false when it still needs something from the person.
+    typealias Share = (URL) async -> Bool
 
     private let store: RecordingStore
+    private let sharing: HostedSharing
     private let share: Share
     private let record: () -> Bool
     private var hiddenForRecording = false
     private var window: NSWindow?
     private var model: LibraryModel?
 
-    init(store: RecordingStore, record: @escaping () -> Bool, share: @escaping Share) {
+    init(store: RecordingStore, sharing: HostedSharing, record: @escaping () -> Bool, share: @escaping Share) {
         self.store = store
+        self.sharing = sharing
         self.share = share
         self.record = record
     }
@@ -35,7 +38,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
             window.backgroundColor = NSColor(ArrowclipTheme.paper)
             window.isReleasedWhenClosed = false
             window.delegate = self
-            let host = NSHostingController(rootView: LibraryView(model: model) { [weak self] in
+            let host = NSHostingController(rootView: LibraryView(model: model, sharing: sharing) { [weak self] in
                 guard let self, self.record() else { return }
                 self.hiddenForRecording = true
                 self.window?.orderOut(nil)
@@ -132,6 +135,8 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var isTrimming = false
     @Published private(set) var work: String?
     @Published private(set) var copied = false
+    @Published private(set) var linkCopied = false
+    @Published private(set) var linking = false
     @Published var error: String?
     @Published var draft: CreatorEdit?
     @Published private(set) var aspect: CGFloat = 16 / 9
@@ -181,6 +186,7 @@ final class LibraryModel: ObservableObject {
         draft = nil
         copiedReset?.cancel()
         copied = false
+        linkCopied = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         duration = nil
@@ -413,18 +419,15 @@ final class LibraryModel: ObservableObject {
     }
 
     func shareSelection() {
-        guard let clip = selected, duration != nil, !isBusy else { return }
-        player.pause()
-        work = "Preparing Video…"
+        guard let clip = selected, duration != nil, !isBusy, !linking else { return }
+        linking = true
         Task {
-            defer { work = nil }
-            do {
-                let file = try await RenderedClip.file(in: clip.id, info: clip.info, details: clip.details)
-                guard window != nil else { return }
-                try share(file, clip.info.createdAt, clip.details.title, nil)
-            } catch {
-                self.error = error.localizedDescription
-            }
+            let copied = await share(clip.id)
+            linking = false
+            guard copied, selection == clip.id else { return }
+            linkCopied = true
+            try? await Task.sleep(for: .seconds(1.8))
+            linkCopied = false
         }
     }
 }

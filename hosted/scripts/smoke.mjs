@@ -115,6 +115,21 @@ async function smoke(video) {
   assert.match(preflight.headers.get('Access-Control-Allow-Methods') || '', /\bPUT\b/)
   await preflight.body?.cancel()
 
+  // A link can go out before the video does.
+  await expect(post(member.call, `${recording}/share`), 404, 'Members cannot share another member’s upload')
+  const early = await expect(post(owner.call, `${recording}/share`), 200, 'Create a link while uploading')
+  const waiting = await expect(post(guest, view, { token: early }), 200, 'Open a link while uploading')
+  assert.deepEqual([waiting.title, waiting.uploading, waiting.videoUrl, waiting.transcript], [title, true, undefined, undefined])
+  await expect(post(guest, `${view}/played`, { token: early }), 204, 'Ignore playback signals while uploading')
+  const earlyCard = await (await request(`${api}/api/share/${early}/card`)).text()
+  assert.ok(earlyCard.includes(`/api/share/${early}/poster`), 'Preview shows the thumbnail while uploading')
+  const earlyPoster = await request(`${api}/api/share/${early}/poster`)
+  assert.ok(Buffer.from(await earlyPoster.arrayBuffer()).equals(poster), 'Serve the thumbnail while uploading')
+  await db.query("UPDATE recordings SET created_at = now() - interval '25 hours' WHERE id = $1", [id])
+  await expect(post(guest, view, { token: early }), 404, 'An abandoned upload has no viewing page')
+  await expect(post(owner.call, `${recording}/share`), 409, 'An abandoned upload cannot be shared')
+  await db.query('UPDATE recordings SET created_at = now() WHERE id = $1', [id])
+
   const firstBytes = video.subarray(0, first.partSize)
   const wrongLength = await putPart(firstUrl, firstBytes.subarray(0, -1))
   assert.equal(wrongLength.status, 403, 'Reject incorrect signed upload length')
@@ -160,6 +175,10 @@ async function smoke(video) {
   const activity = async () => (await db.query(
     'SELECT first_shared_at, first_guest_played_at FROM recordings WHERE id = $1', [id],
   )).rows[0]
+  assert.equal(await expect(post(owner.call, `${recording}/share`), 200, 'Keep the early link after uploading'), early)
+  await expectPlayback(guest, view, { token: early }, title, transcript, video)
+  await expect(owner.call(`${recording}/share`, { method: 'DELETE' }), 204, 'Revoke the early link')
+  await expect(post(guest, view, { token: early }), 404, 'A revoked early link no longer resolves')
   await expect(post(owner.call, `${recording}/share`, { existingOnly: true }), 409, 'Never recreate a missing link on lookup')
   const firstLink = await expect(post(owner.call, `${recording}/share`), 200, 'Create guest viewing link')
   const linkCreated = await activity()
