@@ -98,11 +98,13 @@ Choose **Record Creator Video…** from the Mac menu bar. Drag the 9:16 portrait
 
 Stopping opens the Library caption editor. Creator videos use on-device speech recognition with a clean video source, so captions appear in the editor after recording. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. Choose a style, position and background, then **Save**. **Reset** restores the initial captions and background. Camera placement and drawings are recorded into the source.
 
-**Copy File**, **Export MP4…** and **Share Link…** render the saved appearance and trim. Use the export menu beside **Captions** for SRT or WebVTT files. The original MP4 and transcript stay unchanged. The regular recording shortcuts still copy immediately and keep their live captions embedded.
+**Copy File**, **Export** and **Share Link** render the saved appearance and trim. Open **More actions** (…) to export SRT or WebVTT files. The original MP4 and transcript stay unchanged. The regular recording shortcuts still copy immediately and keep their live captions embedded.
 
 ### Library
 
-Choose **Open Library** in the Arrowclip menu. Select a recording to play it, rename it, or choose **Keep**. Choose **Trim…**, move the start and end handles, then apply the trim. **Export MP4…** saves a copy of the selected range, and **Share…** sends that range through the hosted sharing flow after you confirm. **Reset Trim** restores full-length playback. The original file stays intact.
+Choose **Open Library** in the Arrowclip menu. Filter by **All**, **Kept** or **Creator**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) starts a Creator recording.
+
+Open a recording and press **Space** to play or pause. Use **⌥↑** and **⌥↓** to move through the results and **⌘[** to return to the grid. Choose **Trim** (⌘T), move the start and end handles, then apply the trim. **Export** (⌘E) saves the selected range as an MP4. **Share Link** shares that range after confirmation. Choose **More actions** (…) → **Reset Trim** to restore full-length playback. The original file stays intact.
 
 ## Permissions
 

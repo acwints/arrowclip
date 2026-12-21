@@ -88,7 +88,7 @@ private struct OnboardingView: View {
     let onStartRecording: () -> Void
     let onOpenLibrary: () -> Void
 
-    private static let coral = Color(red: 245.0 / 255.0, green: 73.0 / 255.0, blue: 58.0 / 255.0)
+    private static let coral = ArrowclipTheme.coral
 
     private var headline: String {
         if monitor.screenRecording && reason == .resumedAfterRelaunch {
@@ -138,7 +138,7 @@ private struct OnboardingView: View {
         }
         .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(ArrowclipTheme.paper)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: monitor.screenRecording)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: monitor.awaitedScreenRecording)
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: monitor.relaunchDidNotGrant)
@@ -152,9 +152,9 @@ private struct OnboardingView: View {
                 .frame(width: 52, height: 52)
             VStack(alignment: .leading, spacing: 4) {
                 Text(headline)
-                    .font(.system(size: 21, weight: .bold))
+                    .font(ArrowclipTheme.display(21))
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(ArrowclipTheme.body(13))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -168,11 +168,11 @@ private struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("Screen Recording")
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(ArrowclipTheme.body(14, weight: .semibold))
                         if !monitor.screenRecording {
                             Text("Required")
                                 .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(Self.coral)
+                                .foregroundStyle(ArrowclipTheme.signalText)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
                                 .background(Self.coral.opacity(0.12), in: Capsule())
@@ -319,7 +319,7 @@ private struct OnboardingView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(ArrowclipTheme.recess, in: RoundedRectangle(cornerRadius: ArrowclipTheme.controlRadius))
     }
 
     private var footer: some View {
@@ -335,11 +335,9 @@ private struct OnboardingView: View {
             }
             Spacer()
             Button("Open Library", action: onOpenLibrary)
-                .controlSize(.large)
+                .buttonStyle(ArrowclipActionStyle(primary: false))
             Button("Record Now", action: onStartRecording)
-                .buttonStyle(.borderedProminent)
-                .tint(Self.coral)
-                .controlSize(.large)
+                .buttonStyle(ArrowclipActionStyle())
                 .disabled(!monitor.screenRecording)
                 .keyboardShortcut(.defaultAction)
         }
@@ -361,7 +359,7 @@ private struct PermissionCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(ArrowclipTheme.body(14, weight: .semibold))
                     if state != .granted {
                         Text(badge)
                             .font(.system(size: 10.5, weight: .medium))
@@ -449,8 +447,8 @@ private struct ShortcutChip: View {
     }
 }
 
-private struct ArrowclipMarkBadge: View {
-    private static let coral = Color(red: 245.0 / 255.0, green: 73.0 / 255.0, blue: 58.0 / 255.0)
+struct ArrowclipMarkBadge: View {
+    private static let coral = ArrowclipTheme.coral
 
     var body: some View {
         Canvas { context, size in
@@ -477,6 +475,5 @@ private struct ArrowclipMarkBadge: View {
                 style: StrokeStyle(lineWidth: 0.09 * size.width, lineCap: .round, lineJoin: .round)
             )
         }
-        .shadow(color: Self.coral.opacity(0.28), radius: 8, y: 3)
     }
 }

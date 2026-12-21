@@ -95,7 +95,7 @@ export function PlayerLoading() {
   return <div className="player-loading" role="status">Loading Recording…</div>
 }
 
-const speeds = [1, 1.25, 1.5, 2]
+const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
 export function Player({ videoUrl, posterUrl, transcript, refresh, onPlaying, children }: {
   videoUrl: string
@@ -122,6 +122,8 @@ export function Player({ videoUrl, posterUrl, transcript, refresh, onPlaying, ch
       onPlaying={onPlaying}
       onTimeUpdate={event => { position.current = event.currentTarget.currentTime }}
       onLoadedMetadata={event => {
+        const { videoWidth, videoHeight, style } = event.currentTarget
+        if (videoWidth && videoHeight) style.setProperty('--recording-ratio', String(videoWidth / videoHeight))
         if (position.current) event.currentTarget.currentTime = position.current
         event.currentTarget.playbackRate = speed
         setPlaybackError(false)

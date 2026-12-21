@@ -10,3 +10,8 @@ Arrowclip's recorder, drawing overlay, webcam bubble and captions started as par
 
 ## WON.ai logo
 `Resources/Presets/won-ai.png` is the WON.ai logo, a trademark of WON.ai, included for the built-in WON.ai camera preset. It is not covered by the MIT License. Forks may keep it for that preset but may not use it to brand other products.
+
+## Arrowclip interface fonts
+
+Bricolage Grotesque and Instrument Sans are distributed under the SIL Open Font License 1.1.
+The original font files and notices are in `Resources/Fonts` and ship inside the Mac app.

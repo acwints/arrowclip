@@ -15,7 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self?.onboarding.show(reason: .welcome)
     }
     private let hostedShare = HostedShareWindow()
-    private lazy var library = LibraryWindow(store: session.store) { [weak self] video, date, title, directory in
+    private lazy var library = LibraryWindow(store: session.store, record: { [weak self] in
+        guard let self, !self.session.isBusy else { return false }
+        self.recordCreator()
+        return self.session.isActive
+    }) { [weak self] video, date, title, directory in
         guard let self, !self.session.isBusy else {
             let message = self?.session.isFinishing == true
                 ? "Wait for the recording to finish saving before sharing."
@@ -81,7 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureMainMenu()
 
         session.protectedFolder = { [weak self] in self?.hostedShare.protectedFolder }
-        session.onIdle = { [weak self] in self?.hostedShare.restoreAfterRecording() }
+        session.onIdle = { [weak self] in
+            self?.hostedShare.restoreAfterRecording()
+            self?.library.restoreAfterRecording()
+        }
         session.onActiveChanged = { [weak self] active in self?.recordingChanged(active) }
         session.onRecordingSaved = { [weak self] folder, creator in
             self?.library.recordingSaved(folder, creator: creator)

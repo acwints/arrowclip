@@ -113,6 +113,9 @@ private struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .tint(ArrowclipTheme.signalText)
+        .scrollContentBackground(.hidden)
+        .background(ArrowclipTheme.paper)
         .frame(width: 440)
         .onChange(of: config) { _, new in new.save() }
     }

@@ -19,7 +19,7 @@ struct CreatorInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Background").font(.headline)
+                Text("Background").font(ArrowclipTheme.body(15, weight: .semibold))
                 Picker("Background", selection: $edit.background) {
                     ForEach(CreatorEdit.Background.allCases, id: \.self) { Text($0.rawValue.capitalized) }
                 }
@@ -29,7 +29,7 @@ struct CreatorInspector: View {
                 Divider()
                 HStack {
                     Toggle("Captions", isOn: $edit.captionsEnabled)
-                        .font(.headline).toggleStyle(.switch).controlSize(.small)
+                        .font(ArrowclipTheme.body(15, weight: .semibold)).toggleStyle(.switch).controlSize(.small)
                     Spacer()
                     Button("Add", systemImage: "plus", action: insert)
                         .help("Add caption at playhead")
@@ -78,11 +78,11 @@ struct CreatorInspector: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 HStack {
-                    Button("Reset") { edit = original }.disabled(edit == original)
+                    Button("Reset") { edit = original }.buttonStyle(.plain).disabled(edit == original)
                     Spacer()
-                    Button("Cancel") { finish(false) }
+                    Button("Cancel") { finish(false) }.buttonStyle(.plain)
                     Button("Save") { finish(true) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(ArrowclipActionStyle())
                         .disabled(!edit.isValid(duration: duration))
                 }
             }
@@ -114,7 +114,7 @@ struct CreatorInspector: View {
                     seek(cue)
                 } label: {
                     Image(systemName: active ? "play.circle.fill" : "play.circle")
-                        .foregroundStyle(active ? Color.accentColor : .secondary)
+                        .foregroundStyle(active ? ArrowclipTheme.signalText : ArrowclipTheme.muted)
                 }
                 .help("Go to caption")
                 .disabled(cue.start < 0 || cue.start >= duration)
@@ -130,13 +130,14 @@ struct CreatorInspector: View {
             }
             .buttonStyle(.borderless)
             TextField("Caption", text: binding.text, axis: .vertical)
+                .font(ArrowclipTheme.body(14))
                 .textFieldStyle(.plain)
                 .lineLimit(1...5)
                 .focused($focused, equals: cue.id)
         }
         .padding(10)
-        .background(active ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(active ? Color.accentColor.opacity(0.5) : .clear))
+        .background(active ? ArrowclipTheme.selection : ArrowclipTheme.paper, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(active ? ArrowclipTheme.coral : ArrowclipTheme.rule))
     }
 
     private func timeField(_ title: String, value: Binding<Double>) -> some View {

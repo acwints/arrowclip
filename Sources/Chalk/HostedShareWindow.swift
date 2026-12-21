@@ -27,7 +27,8 @@ final class HostedShareWindow: NSObject, NSWindowDelegate {
             window.delegate = self
             window.contentView = NSHostingView(rootView: HostedShareView(model: model) { [weak window] in
                 window?.close()
-            })
+            }.tint(ArrowclipTheme.signalText))
+            window.backgroundColor = NSColor(ArrowclipTheme.paper)
             window.center()
             self.window = window
             self.model = model
@@ -461,7 +462,7 @@ private struct HostedShareView: View {
                 case .shared:
                     Text(model.title).lineLimit(2)
                     Text(model.copied ? "Link Copied" : "Viewing Link")
-                        .font(.headline)
+                        .font(ArrowclipTheme.display(18))
                     if let link = model.link {
                         Text(link.absoluteString)
                             .font(.callout.monospaced())
@@ -478,9 +479,11 @@ private struct HostedShareView: View {
                 Spacer()
                 Button(model.step == .shared ? "Done" : "Cancel", action: close)
                     .keyboardShortcut(.cancelAction)
-                primaryButton
+                primaryButton.buttonStyle(ArrowclipActionStyle())
             }
         }
+        .font(ArrowclipTheme.body(14))
+        .foregroundStyle(ArrowclipTheme.ink)
         .padding(24)
         .frame(minWidth: 400, minHeight: 240)
     }

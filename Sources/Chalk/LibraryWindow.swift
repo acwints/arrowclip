@@ -10,12 +10,15 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
 
     private let store: RecordingStore
     private let share: Share
+    private let record: () -> Bool
+    private var hiddenForRecording = false
     private var window: NSWindow?
     private var model: LibraryModel?
 
-    init(store: RecordingStore, share: @escaping Share) {
+    init(store: RecordingStore, record: @escaping () -> Bool, share: @escaping Share) {
         self.store = store
         self.share = share
+        self.record = record
     }
 
     func show() {
@@ -26,10 +29,20 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
             window.title = "Arrowclip Library"
-            window.contentMinSize = NSSize(width: 860, height: 470)
+            window.contentMinSize = NSSize(width: 760, height: 500)
+            window.titleVisibility = .hidden
+            window.toolbarStyle = .unified
+            window.backgroundColor = NSColor(ArrowclipTheme.paper)
             window.isReleasedWhenClosed = false
             window.delegate = self
-            window.contentView = NSHostingView(rootView: LibraryView(model: model))
+            let host = NSHostingController(rootView: LibraryView(model: model) { [weak self] in
+                guard let self, self.record() else { return }
+                self.hiddenForRecording = true
+                self.window?.orderOut(nil)
+            })
+            host.sizingOptions = []
+            window.contentViewController = host
+            window.setContentSize(NSSize(width: 1040, height: 670))
             window.center()
             window.setFrameAutosaveName("Arrowclip Library")
             model.window = window
@@ -43,9 +56,16 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
+    func restoreAfterRecording() {
+        if hiddenForRecording {
+            hiddenForRecording = false
+            window?.makeKeyAndOrderFront(nil)
+        }
+    }
+
     func recordingSaved(_ folder: URL, creator: Bool) {
         if creator { show() }
-        model?.refresh(selecting: folder)
+        model?.refresh(selecting: creator || model?.selection != nil ? folder : nil)
         if creator, model?.selected?.id.path == folder.path { model?.beginEditing() }
     }
 
@@ -69,7 +89,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
     }
 }
 
-private struct LibraryClip: Identifiable {
+struct LibraryClip: Identifiable {
     let id: URL
     let info: RecordingInfo
     var details: RecordingLibraryDetails
@@ -79,7 +99,21 @@ private struct LibraryClip: Identifiable {
     }
     var creator: CreatorEdit? { details.creator ?? original }
     var video: URL { id.appendingPathComponent(RecordingStore.videoName) }
-    var thumbnail: URL { id.appendingPathComponent(RecordingStore.contactSheetName) }
+    var transcript: String {
+        details.creator?.cues.map(\.text).joined(separator: " ") ?? info.transcript
+    }
+
+    var length: Double {
+        if let start = details.trimStart, let end = details.trimEnd, end > start { return end - start }
+        return info.durationSeconds
+    }
+
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || [title, info.sourceApp, info.sourceWindowTitle, transcript].contains {
+            $0.localizedStandardContains(query)
+        }
+    }
+
     var title: String {
         if let title = details.title, !title.isEmpty { return title }
         let window = info.sourceWindowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -89,7 +123,7 @@ private struct LibraryClip: Identifiable {
 }
 
 @MainActor
-private final class LibraryModel: ObservableObject {
+final class LibraryModel: ObservableObject {
     @Published private(set) var clips: [LibraryClip] = []
     @Published var selection: URL? { didSet { if oldValue != selection { loadSelection() } } }
     @Published private(set) var duration: Double?
@@ -98,6 +132,8 @@ private final class LibraryModel: ObservableObject {
     @Published private(set) var copied = false
     @Published var error: String?
     @Published var draft: CreatorEdit?
+    @Published private(set) var aspect: CGFloat = 16 / 9
+    @Published private(set) var playbackError = false
     private var previewTask: Task<Void, Never>?
 
     let player = AVPlayer()
@@ -114,7 +150,7 @@ private final class LibraryModel: ObservableObject {
         self.store = store
         self.share = share
         playerView.player = player
-        playerView.controlsStyle = .floating
+        playerView.controlsStyle = .none
         playerView.videoGravity = .resizeAspect
         playerView.showsFrameSteppingButtons = true
         playerView.showsSharingServiceButton = false
@@ -133,12 +169,12 @@ private final class LibraryModel: ObservableObject {
         }
         if let folder, !isBusy, let clip = clips.first(where: { $0.id.path == folder.path }) {
             selection = clip.id
-        } else if selected == nil {
-            selection = clips.first?.id
+        } else if selection != nil && selected == nil {
+            selection = nil
         }
     }
 
-    private func loadSelection() {
+    func loadSelection() {
         load?.cancel()
         previewTask?.cancel()
         draft = nil
@@ -147,6 +183,7 @@ private final class LibraryModel: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         duration = nil
+        playbackError = false
         isTrimming = false
         guard let clip = selected else { return }
         let asset = AVURLAsset(url: clip.video, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -157,9 +194,18 @@ private final class LibraryModel: ObservableObject {
                 guard let self else { return }
                 guard playable, length.seconds.isFinite, length.seconds > 0 else {
                     self.draft = nil
-                    self.error = "This recording can’t be played."
+                    self.playbackError = true
                     return
                 }
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+                    self.draft = nil
+                    self.playbackError = true
+                    return
+                }
+                let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+                let display = CGRect(origin: .zero, size: size).applying(transform)
+                try Task.checkCancellation()
+                self.aspect = max(1, display.width) / max(1, display.height)
                 let item = AVPlayerItem(asset: asset)
                 item.videoComposition = try await CreatorComposition.make(asset: asset, edit: clip.creator)
                 try Task.checkCancellation()
@@ -169,7 +215,7 @@ private final class LibraryModel: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.draft = nil
-                self?.error = "Couldn’t open the recording."
+                self?.playbackError = true
             }
         }
     }
@@ -228,22 +274,25 @@ private final class LibraryModel: ObservableObject {
         }
     }
 
-    func rename(_ value: String) {
-        guard var clip = selected else { return }
+    func rename(_ value: String, clip: LibraryClip) {
+        var clip = clip
         let title = value.trimmingCharacters(in: .whitespacesAndNewlines)
         clip.details.title = title.isEmpty ? nil : title
         save(clip)
     }
 
-    func toggleKeep() {
-        guard var clip = selected else { return }
+    func toggleKeep(_ clip: LibraryClip) {
+        var clip = clip
         clip.details.isKept.toggle()
         save(clip)
     }
 
     func beginTrim() {
         guard let item = player.currentItem, let duration, !isBusy else { return }
+        // AVKit reports canBeginTrimming=false while the normal controls are hidden.
+        playerView.controlsStyle = .inline
         guard playerView.canBeginTrimming else {
+            playerView.controlsStyle = .none
             error = "Trimming isn’t available for this recording."
             return
         }
@@ -252,6 +301,7 @@ private final class LibraryModel: ObservableObject {
         playerView.beginTrimming { [weak self, weak item] result in
             Task { @MainActor in
                 guard let self, let item, self.player.currentItem === item, var clip = self.selected else { return }
+                self.playerView.controlsStyle = .none
                 self.isTrimming = false
                 if result == .okButton {
                     let start = self.clamp(item.reversePlaybackEndTime.seconds, to: duration, fallback: 0)
@@ -278,7 +328,7 @@ private final class LibraryModel: ObservableObject {
         if let item = player.currentItem { applyTrim(to: item) }
     }
 
-    private func trim(for details: RecordingLibraryDetails) -> ClosedRange<Double>? {
+    func trim(for details: RecordingLibraryDetails) -> ClosedRange<Double>? {
         guard let duration, let start = details.trimStart, let end = details.trimEnd,
               start.isFinite, end.isFinite, start >= 0, start < min(end, duration) else { return nil }
         return start...min(end, duration)
@@ -400,158 +450,4 @@ private final class LibraryModel: ObservableObject {
             }
         }
     }
-}
-
-private struct LibraryView: View {
-    @ObservedObject var model: LibraryModel
-    @State private var query = ""
-    @State private var isRenaming = false
-    @State private var name = ""
-
-    private var visibleClips: [LibraryClip] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty ? model.clips : model.clips.filter { $0.title.localizedStandardContains(query) }
-    }
-
-    var body: some View {
-        HSplitView {
-            if let draft = Binding($model.draft), let duration = model.duration, let original = model.selected?.original {
-                CreatorInspector(edit: draft, original: original, duration: duration, player: model.player,
-                                 preview: model.preview, finish: model.finishEditing)
-                    .frame(minWidth: 330, idealWidth: 350, maxWidth: 460)
-            } else {
-                sidebar.frame(minWidth: 220, idealWidth: 272, maxWidth: 360)
-            }
-            if let clip = model.selected {
-                editor(clip).frame(minWidth: 470, maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("No Recordings", systemImage: "film")
-                    .frame(minWidth: 470, maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .alert("Rename Recording", isPresented: $isRenaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { model.rename(name) }
-        }
-        .alert("Recording", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("OK", role: .cancel) { model.error = nil }
-        } message: {
-            Text(model.error ?? "")
-        }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Search Recordings", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .disabled(model.isTrimming)
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
-            List(selection: $model.selection) {
-                ForEach(visibleClips) { clip in
-                    HStack(spacing: 10) {
-                        thumbnail(clip)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(clip.title).fontWeight(.medium).lineLimit(1)
-                            Text(clip.info.createdAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        if clip.details.isKept {
-                            Image(systemName: "pin.fill").font(.caption)
-                                .accessibilityLabel("Kept")
-                        }
-                    }
-                    .frame(minHeight: 42)
-                    .tag(clip.id)
-                }
-            }
-            .listStyle(.sidebar)
-            .disabled(model.isBusy)
-            .overlay {
-                if visibleClips.isEmpty, !model.clips.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
-        }
-    }
-
-    private func thumbnail(_ clip: LibraryClip) -> some View {
-        Group {
-            if let image = NSImage(contentsOf: clip.thumbnail) {
-                Image(nsImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "film").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: 48, height: 34)
-        .background(.quaternary)
-        .clipShape(.rect(cornerRadius: 5))
-        .accessibilityHidden(true)
-    }
-
-    private func editor(_ clip: LibraryClip) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text(clip.title).font(.title3.weight(.semibold)).lineLimit(1).help(clip.title)
-                Spacer(minLength: 8)
-                if clip.creator != nil, model.draft == nil {
-                    Button("Captions", systemImage: "captions.bubble", action: model.beginEditing)
-                        .help("Edit captions and background")
-                        .disabled(model.duration == nil)
-                    Menu {
-                        Button("Export SRT…") { model.exportCaptions(webVTT: false) }
-                        Button("Export WebVTT…") { model.exportCaptions(webVTT: true) }
-                    } label: {
-                        Label("Export Captions", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-                    }
-                    .fixedSize()
-                    .disabled(model.duration == nil || clip.creator?.cues.isEmpty == true)
-                }
-                Button(clip.details.isKept ? "Unkeep" : "Keep", systemImage: clip.details.isKept ? "pin.slash" : "pin") {
-                    model.toggleKeep()
-                }
-                .help(clip.details.isKept ? "Unkeep This Recording" : "Keep This Recording")
-                Button("Rename…", systemImage: "pencil") {
-                    name = clip.title
-                    isRenaming = true
-                }
-            }
-            .disabled(model.isBusy)
-
-            PlayerSurface(view: model.playerView)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(.black)
-                .clipShape(.rect(cornerRadius: 9))
-
-            if let work = model.work {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(work)
-                }
-            } else if model.draft == nil {
-                HStack(spacing: 8) {
-                    Button("Trim…", systemImage: "scissors", action: model.beginTrim)
-                    if model.hasTrim { Button("Reset Trim", action: model.resetTrim) }
-                    Spacer(minLength: 6)
-                    Button(model.copied ? "Copied" : "Copy File", systemImage: model.copied ? "checkmark" : "doc.on.doc", action: model.copySelection)
-                        .help("Copy local MP4 file to clipboard")
-                    Button("Export MP4…", action: model.export)
-                    Button("Share Link…", systemImage: "link", action: model.shareSelection)
-                        .buttonStyle(.borderedProminent)
-                        .help("Upload to Arrowclip and copy a viewing link")
-                }
-                .disabled(model.duration == nil || model.isBusy)
-            }
-        }
-        .padding(16)
-    }
-}
-
-private struct PlayerSurface: NSViewRepresentable {
-    let view: AVPlayerView
-
-    func makeNSView(context: Context) -> AVPlayerView { view }
-    func updateNSView(_ nsView: AVPlayerView, context: Context) {}
 }

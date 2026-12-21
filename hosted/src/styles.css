@@ -98,6 +98,11 @@ video, .player-loading {
   outline: 1px solid var(--color-image-outline);
   outline-offset: -1px;
 }
+video {
+  justify-self: center;
+  width: min(100%, calc(72dvh * var(--recording-ratio, 1.777778)));
+  aspect-ratio: auto 16 / 9;
+}
 .player-loading { display: grid; place-items: center; color: var(--color-night-quiet); }
 .player-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; color: var(--color-muted); font-size: .9375rem; font-variant-numeric: tabular-nums; }
@@ -219,8 +224,8 @@ button.recording-card { cursor: pointer; }
   outline: 1px solid var(--color-image-outline);
   outline-offset: -1px;
 }
-.thumb img { width: 100%; height: 100%; object-fit: cover; transition: scale 320ms var(--ease-out); }
-button.recording-card:hover .thumb img { scale: 1.03; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; }
+button.recording-card:hover .thumb { outline-color: var(--color-ink); }
 .duration {
   position: absolute;
   inset: auto .5rem .5rem auto;
@@ -271,5 +276,4 @@ button.recording-card:hover .thumb img { scale: 1.03; }
 
 @media (prefers-reduced-motion: reduce) {
   .tabs button, .title-input, .thumb img { transition: none; }
-  button.recording-card:hover .thumb img { scale: none; }
 }
