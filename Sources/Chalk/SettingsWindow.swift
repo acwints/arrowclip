@@ -84,7 +84,7 @@ private struct SettingsView: View {
                 .disabled(!config.camera)
             }
             Section("Captions") {
-                Toggle("Show Live Captions While Recording", isOn: $config.liveCaptions)
+                Toggle("Add Captions to Recordings", isOn: $config.liveCaptions)
             }
             Section("Permissions") {
                 HStack {

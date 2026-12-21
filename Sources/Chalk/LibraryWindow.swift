@@ -63,10 +63,14 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    func recordingSaved(_ folder: URL, creator: Bool) {
-        if creator { show() }
-        model?.refresh(selecting: creator || model?.selection != nil ? folder : nil)
-        if creator, model?.selected?.id.path == folder.path { model?.beginEditing() }
+    func recordingSaved(_ folder: URL) {
+        model?.refresh(selecting: model?.selection != nil ? folder : nil)
+    }
+
+    func edit(_ folder: URL) {
+        show()
+        model?.refresh(selecting: folder)
+        if model?.selected?.id.path == folder.path { model?.beginEditing() }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -94,13 +98,11 @@ struct LibraryClip: Identifiable {
     let info: RecordingInfo
     var details: RecordingLibraryDetails
 
-    var original: CreatorEdit? {
-        info.creatorLayout.map { CreatorEdit(layout: $0, cues: info.originalCaptions ?? []) }
-    }
-    var creator: CreatorEdit? { details.creator ?? original }
+    var original: CreatorEdit { info.originalEdit }
+    var creator: CreatorEdit { details.creator ?? original }
     var video: URL { id.appendingPathComponent(RecordingStore.videoName) }
     var transcript: String {
-        details.creator?.cues.map(\.text).joined(separator: " ") ?? info.transcript
+        info.transcript(edited: details.creator)
     }
 
     var length: Double {
@@ -144,7 +146,6 @@ final class LibraryModel: ObservableObject {
     private let share: LibraryWindow.Share
     private var load: Task<Void, Never>?
     private var copiedReset: Task<Void, Never>?
-    private var copiedTempDirectory: URL?
 
     init(store: RecordingStore, share: @escaping LibraryWindow.Share) {
         self.store = store
@@ -253,12 +254,13 @@ final class LibraryModel: ObservableObject {
             guard save(clip) else { return }
         }
         self.draft = nil
-        if let edit = clip.creator { preview(edit) }
+        preview(clip.creator)
+        if saveChanges { copySelection() }
     }
 
     func exportCaptions(webVTT: Bool) {
-        guard let clip = selected, let edit = clip.creator, let window else { return }
-        let text = edit.subtitles(trim: trim(for: clip.details), webVTT: webVTT)
+        guard let clip = selected, let window else { return }
+        let text = clip.creator.subtitles(trim: trim(for: clip.details), webVTT: webVTT)
         guard !text.isEmpty, text != "WEBVTT\n\n" else {
             error = "No captions in the selected range."
             return
@@ -382,25 +384,16 @@ final class LibraryModel: ObservableObject {
 
     func copySelection() {
         guard let clip = selected, duration != nil, !isBusy else { return }
-        let range = trim(for: clip.details)
-        if range == nil, clip.creator?.needsRender != true {
-            placeOnClipboard(clip.video)
+        if let file = RenderedClip.ready(in: clip.id, recipe: .init(info: clip.info, details: clip.details)) {
+            placeOnClipboard(file)
             return
         }
-
         work = "Preparing Video…"
         Task {
             defer { work = nil }
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("arrowclip-copy-\(UUID().uuidString)", isDirectory: true)
-            let output = directory.appendingPathComponent(RecordingStore.videoName)
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                try await ClipExport.export(source: clip.video, to: output, trim: range, creator: clip.creator)
-                if let previous = copiedTempDirectory { try? FileManager.default.removeItem(at: previous) }
-                copiedTempDirectory = directory
-                placeOnClipboard(output)
+                placeOnClipboard(try await RenderedClip.file(in: clip.id, info: clip.info, details: clip.details))
             } catch {
-                try? FileManager.default.removeItem(at: directory)
                 self.error = error.localizedDescription
             }
         }
@@ -422,29 +415,13 @@ final class LibraryModel: ObservableObject {
     func shareSelection() {
         guard let clip = selected, duration != nil, !isBusy else { return }
         player.pause()
-        let range = trim(for: clip.details)
-        if range == nil, clip.creator?.needsRender != true {
-            do {
-                try share(clip.video, clip.info.createdAt, clip.details.title, nil)
-            } catch {
-                self.error = error.localizedDescription
-            }
-            return
-        }
-
         work = "Preparing Video…"
         Task {
             defer { work = nil }
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            let output = directory.appendingPathComponent(RecordingStore.videoName)
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                var handedOff = false
-                defer { if !handedOff { try? FileManager.default.removeItem(at: directory) } }
-                try await ClipExport.export(source: clip.video, to: output, trim: range, creator: clip.creator)
+                let file = try await RenderedClip.file(in: clip.id, info: clip.info, details: clip.details)
                 guard window != nil else { return }
-                try share(output, clip.info.createdAt, clip.details.title, directory)
-                handedOff = true
+                try share(file, clip.info.createdAt, clip.details.title, nil)
             } catch {
                 self.error = error.localizedDescription
             }

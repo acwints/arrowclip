@@ -17,14 +17,13 @@ struct LibraryView: View {
     @FocusState private var searching: Bool
     @FocusState private var focusedClip: URL?
 
-    private enum Filter: String, CaseIterable { case all = "All", kept = "Kept", editable = "Editable Captions" }
+    private enum Filter: String, CaseIterable { case all = "All", kept = "Kept" }
 
     private var results: [LibraryClip] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.clips.filter { clip in
             switch filter {
             case .kept where !clip.details.isKept: return false
-            case .editable where clip.creator == nil: return false
             default: return clip.matches(term)
             }
         }
@@ -221,10 +220,8 @@ struct LibraryView: View {
             HStack(spacing: 12) {
                 Button("Trim", systemImage: "scissors", action: model.beginTrim)
                     .keyboardShortcut("t").help("Trim (⌘T)")
-                if clip.creator != nil {
-                    Button("Captions", systemImage: "captions.bubble", action: model.beginEditing)
-                        .help("Edit captions and background")
-                }
+                Button("Edit", systemImage: "pencil", action: model.beginEditing)
+                    .help("Edit captions and background")
                 Button(model.copied ? "Copied" : "Copy File", systemImage: model.copied ? "checkmark" : "doc.on.doc",
                        action: model.copySelection)
                     .keyboardShortcut("c", modifiers: [.command, .shift])
@@ -263,7 +260,7 @@ struct LibraryView: View {
                         Menu {
                             clipMenu(clip)
                             if model.hasTrim { Button("Reset Trim", action: model.resetTrim) }
-                            if clip.creator?.cues.isEmpty == false {
+                            if !clip.creator.cues.isEmpty {
                                 Divider()
                                 Button("Export SRT…") { model.exportCaptions(webVTT: false) }
                                 Button("Export WebVTT…") { model.exportCaptions(webVTT: true) }
@@ -289,9 +286,9 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 16).padding(.bottom, 12)
-            if let draft = model.inspectorDraft, let duration = model.duration, let original = clip.original {
+            if let draft = model.inspectorDraft, let duration = model.duration {
                 Divider()
-                CreatorInspector(edit: draft, original: original, duration: duration, player: model.player,
+                CreatorInspector(edit: draft, original: clip.original, duration: duration, player: model.player,
                                  preview: model.preview, finish: model.finishEditing)
                     .frame(width: 338)
                     .background(Theme.recess)

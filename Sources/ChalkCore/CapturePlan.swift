@@ -83,6 +83,7 @@ public struct CaptureOverlayLayout {
     public let captionHorizontalPadding: CGFloat
     public let captionVerticalPadding: CGFloat
 
+    private let defaultCameraOrigin: CGPoint?
     private let cameraBounds: CGRect
     private let cameraDiameter: CGFloat
     private let gap: CGFloat
@@ -98,7 +99,15 @@ public struct CaptureOverlayLayout {
         let verticalPadding = min(12, shortSide * 0.028)
         let height = min(frame.height * 0.39, ceil(fontSize * 1.38 * CGFloat(lineLimit) + 2 * verticalPadding + 8))
 
-        captionFrame = CGRect(x: frame.midX - width / 2, y: frame.minY + bottomInset, width: width, height: height)
+        if portrait {
+            // Match where captions are drawn in the video, clear of social controls.
+            let safe = CreatorLayout.safeRegion(in: frame)
+            captionFrame = CGRect(x: safe.minX, y: safe.minY, width: safe.width, height: height)
+            defaultCameraOrigin = CreatorLayout.bubbleOrigin(in: frame, diameter: min(144, frame.width * 0.265, frame.height * 0.32))
+        } else {
+            captionFrame = CGRect(x: frame.midX - width / 2, y: frame.minY + bottomInset, width: width, height: height)
+            defaultCameraOrigin = nil
+        }
         captionFontSize = fontSize
         captionLineLimit = lineLimit
         captionHorizontalPadding = min(portrait ? 16 : 20, width * 0.028)
@@ -108,7 +117,19 @@ public struct CaptureOverlayLayout {
         gap = min(12, shortSide * 0.032)
     }
 
+    /// Where a dragged webcam comes to rest: against an edge it was dropped near, and clear of captions.
+    public func settledCameraFrame(origin: CGPoint, avoidingCaptions: Bool) -> CGRect {
+        var frame = cameraFrame(avoidingCaptions: false, origin: origin)
+        let reach = cameraDiameter * 0.25
+        if frame.minX - cameraBounds.minX < reach { frame.origin.x = cameraBounds.minX }
+        else if cameraBounds.maxX - frame.maxX < reach { frame.origin.x = cameraBounds.maxX - cameraDiameter }
+        if frame.minY - cameraBounds.minY < reach { frame.origin.y = cameraBounds.minY }
+        else if cameraBounds.maxY - frame.maxY < reach { frame.origin.y = cameraBounds.maxY - cameraDiameter }
+        return cameraFrame(avoidingCaptions: avoidingCaptions, origin: frame.origin)
+    }
+
     public func cameraFrame(avoidingCaptions: Bool, origin: CGPoint? = nil) -> CGRect {
+        let origin = origin ?? defaultCameraOrigin
         let maxX = cameraBounds.maxX - cameraDiameter
         let maxY = cameraBounds.maxY - cameraDiameter
         var frame = CGRect(

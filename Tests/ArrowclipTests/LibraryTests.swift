@@ -10,6 +10,8 @@ final class LibraryTests: XCTestCase {
     }
 
     func testSearchUsesSavedCaptionsAndRetainsSourceAfterRename() {
+        var info = info
+        info.originalCaptions = [CaptionCue(start: 0, end: 4, text: "Original words")]
         var clip = LibraryClip(id: URL(fileURLWithPath: "/clip"), info: info,
                                details: RecordingLibraryDetails(title: "Launch video"))
         XCTAssertTrue(clip.matches("original"))

@@ -10,7 +10,21 @@ public struct RecordingInfo: Codable, Equatable, Sendable {
     public var transcript: String
     public var captureFormat: CaptureFormat?
     public var creatorLayout: CreatorLayout?
+    /// Nil for recordings made before captions were kept separately; theirs are part of the video.
     public var originalCaptions: [CaptionCue]?
+    public var captionsEnabled: Bool?
+
+    public var originalEdit: CreatorEdit {
+        CreatorEdit(layout: creatorLayout ?? .screen, cues: originalCaptions ?? [], captionsEnabled: captionsEnabled ?? true)
+    }
+
+    /// What was said, using corrected captions when there are any.
+    public func transcript(edited: CreatorEdit?) -> String {
+        guard let edited else { return transcript }
+        let captions = edited.cues.map(\.text).joined(separator: " ")
+        guard originalCaptions == nil else { return captions }
+        return [transcript, captions].filter { !$0.isEmpty }.joined(separator: " ")
+    }
 
     public init(createdAt: Date, durationSeconds: Double, sourceApp: String, sourceBundleID: String,
                 sourceWindowTitle: String, transcript: String, captureFormat: CaptureFormat? = nil) {
@@ -47,12 +61,16 @@ public struct RecordingLibraryDetails: Codable, Equatable, Sendable {
 ///                              contact-sheet.jpg
 ///                              recording.json
 ///                              library.json (when edited)
+///                              arrowclip.mp4 (captions, background and trim applied; what gets pasted)
+///                              arrowclip.json (the edits arrowclip.mp4 was made from)
 public struct RecordingStore: Sendable {
     public static let videoName = "recording.mp4"
     public static let transcriptName = "transcript.txt"
     public static let contactSheetName = "contact-sheet.jpg"
     public static let infoName = "recording.json"
     public static let libraryDetailsName = "library.json"
+    public static let copyName = "arrowclip.mp4"
+    public static let copyRecipeName = "arrowclip.json"
     public static let keepLatest = 20
 
     public static var defaultRoot: URL {

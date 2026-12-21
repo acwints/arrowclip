@@ -83,26 +83,26 @@ Quit Arrowclip, delete `/Applications/Arrowclip.app`, and delete `~/Library/Appl
 | `⇧` + move pointer | Draw freehand while recording |
 | `⇧⌘` + move pointer | Draw a Spotlight rectangle while recording |
 
-`esc` is taken over only during framing, countdown, and recording. The framing guide, countdown, and recording controls are left out of the video. If macOS ends the screen capture itself, for example when you stop sharing from the menu bar, Arrowclip saves what was recorded so far.
+`esc` is taken over only during framing, countdown, and recording. In Portrait and Custom, the outline stays up while you record and the area outside the video is dimmed. The outline, countdown, and recording controls are left out of the video. If macOS ends the screen capture itself, for example when you stop sharing from the menu bar, Arrowclip saves what was recorded so far.
 
 The menu bar icon also has **Copy Last Transcript** and **Open Recordings Folder**.
 
-### Layouts and editable captions
+### Layouts and captions
 
-Choose **Record…** from the Mac menu bar or **Record** in the Library. During a shortcut countdown, **Layouts…** pauses the countdown and opens the same controls. Drag the 9:16 portrait frame into place, or choose Desktop or Custom. The dashed guide marks the area for important content. Select a layout and press **Record** or Return.
+Every recording has the same layouts and editable captions. During a shortcut countdown, pick a layout next to the format; the countdown restarts. **Record…** in the menu bar or **Record** in the Library opens the same controls without a countdown. In Portrait, drag the frame into place; the dashed guide marks the area clear of social app controls.
 
 - **Screen** records the selected area without a camera.
-- **Bubble** adds a draggable round webcam.
+- **Bubble** adds a round webcam. Drag it anywhere in the frame; when you let go it settles against a nearby edge and clear of the captions. It is the default when the camera is on in Settings.
 - **Split** places the webcam across the upper 36% of the portrait frame. Keep the screen content you want visible below it.
-- **Framed** adds an inset and a color background at playback and export.
+- **Framed** adds an inset and a color background.
 
-Stopping opens the Library caption editor. Arrowclip transcribes audio on your Mac and keeps the captions separate from the original video. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. Choose a style, position and background, then **Save**. **Reset** restores the initial captions and background. Camera placement and drawings are recorded into the source.
+When you stop, the video is on your clipboard with its captions and background. Arrowclip keeps a clean original beside it, so you can change them later: choose **Edit** on any recording in the Library, or **Edit Last Recording…** in the menu. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. **Save** copies the updated video. **Reset** restores the initial captions and background. Camera placement and drawings are part of the original.
 
-**Copy File**, **Export** and **Share Link** render the saved appearance and trim. Open **More actions** (…) to export SRT or WebVTT files. The original MP4 and transcript stay unchanged. If you use a shortcut without selecting **Layouts…**, Arrowclip copies the video immediately with any live captions embedded.
+**Copy File** and **Share Link** use a compact copy with your edits and trim. **Export** renders them from the higher-quality original. Open **More actions** (…) to export SRT or WebVTT files. Recordings made with 0.4.0 or earlier have their captions in the video itself, so those captions can’t be changed.
 
 ### Library
 
-Choose **Open Library** in the Arrowclip menu. Filter by **All**, **Kept** or **Editable Captions**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) opens the recording controls.
+Choose **Open Library** in the Arrowclip menu. Filter by **All** or **Kept**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) opens the recording controls.
 
 Open a recording and press **Space** to play or pause. Use **⌥↑** and **⌥↓** to move through the results and **⌘[** to return to the grid. Choose **Trim** (⌘T), move the start and end handles, then apply the trim. **Export** (⌘E) saves the selected range as an MP4. **Share Link** shares that range after confirmation. Choose **More actions** (…) → **Reset Trim** to restore full-length playback. The original file stays intact.
 
@@ -127,7 +127,9 @@ Each recording is saved to `~/Library/Application Support/Chalk/Recordings/<yyyy
 
 | File | Contents |
 |---|---|
-| `recording.mp4` | The video |
+| `recording.mp4` | The original, without captions or background |
+| `arrowclip.mp4` | The copy you paste and share, with captions, background and trim |
+| `arrowclip.json` | The edits used to make that copy |
 | `transcript.txt` | What you said |
 | `contact-sheet.jpg` | Up to 6 keyframes in one image |
 | `recording.json` | `createdAt`, `durationSeconds`, `sourceApp`, `sourceBundleID`, `sourceWindowTitle`, `transcript` |
@@ -146,7 +148,7 @@ Settings are stored in `~/Library/Application Support/Chalk/config.json`:
 | `studioLight` | `true` | Brighten you and dim the room behind you |
 | `blackBackground` | `false` | Replace the room behind you with black |
 | `logoPath` | none | Image drawn near the top of the bubble (a light logo on a transparent background works best); `preset:won-ai` is the bundled WON.ai logo |
-| `liveCaptions` | `true` | Show captions on screen while recording, which also puts them in the video |
+| `liveCaptions` | `true` | Show captions while recording and add them to the video |
 
 ## Build from source
 

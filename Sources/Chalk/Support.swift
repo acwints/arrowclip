@@ -33,7 +33,7 @@ struct Config: Codable, Equatable {
         blackBackground = true
         logoPath = Self.wonLogo
     }
-    /// Show live captions on screen (and so in the video) while recording.
+    /// Show captions while recording and add them to the video. They can be changed later in the Library.
     var liveCaptions = true
 
     init() {}

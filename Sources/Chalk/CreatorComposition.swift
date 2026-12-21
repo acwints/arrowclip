@@ -17,7 +17,7 @@ enum CreatorComposition {
     }
 
     /// The composition can request frames concurrently. NSCache holds only a few rasterized labels.
-    private final class Renderer: @unchecked Sendable {
+    final class Renderer: @unchecked Sendable {
         let edit: CreatorEdit
         let labels = NSCache<NSString, CIImage>()
 
@@ -27,21 +27,28 @@ enum CreatorComposition {
         }
 
         func frame(_ image: CIImage, at time: Double) -> CIImage {
+            frame(image, caption: edit.captionsEnabled ? cue(at: time)?.text : nil)
+        }
+
+        func frame(_ image: CIImage, caption: String?) -> CIImage {
             let rect = image.extent
             let base = backdrop(in: rect).map { background in
                 let inset = rect.insetBy(dx: rect.width * 0.06, dy: rect.height * 0.06)
                 let transform = CGAffineTransform(translationX: inset.minX, y: inset.minY).scaledBy(x: 0.88, y: 0.88)
                 return image.transformed(by: transform).cropped(to: inset).composited(over: background)
             } ?? image
-            guard edit.captionsEnabled, let cue = cue(at: time) else { return base }
-            let key = "\(cue.id)-\(rect.size)" as NSString
+            guard let caption else { return base }
+            let key = "\(rect.size)-\(caption)" as NSString
             let safe = CreatorLayout.safeRegion(in: rect)
             let label: CIImage
             if let cached = labels.object(forKey: key) {
                 label = cached
             } else {
-                guard let rendered = Self.label(cue.text, style: edit.style, width: safe.width,
-                                                size: min(rect.width * 0.056, rect.height * 0.054)) else { return base }
+                // Landscape captions stay narrow enough to clear the webcam in the corner.
+                let portrait = rect.height > rect.width
+                let width = portrait ? safe.width : rect.width * 0.66
+                let size = portrait ? min(rect.width * 0.056, rect.height * 0.054) : rect.height * 0.038
+                guard let rendered = Self.label(caption, style: edit.style, width: width, size: size) else { return base }
                 labels.setObject(rendered, forKey: key)
                 label = rendered
             }

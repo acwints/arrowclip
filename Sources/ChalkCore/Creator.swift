@@ -5,6 +5,9 @@ public enum CreatorLayout: String, CaseIterable, Codable, Sendable {
 
     public var usesCamera: Bool { self == .bubble || self == .split }
 
+    /// What a shortcut records: the webcam bubble when the camera is on, otherwise just the screen.
+    public static func standard(camera: Bool) -> CreatorLayout { camera ? .bubble : .screen }
+
     public static func bubbleOrigin(in frame: CGRect, diameter: CGFloat) -> CGPoint {
         let safe = safeRegion(in: frame)
         return CGPoint(x: safe.minX, y: safe.maxY - diameter)
@@ -51,7 +54,8 @@ public struct CreatorEdit: Codable, Equatable, Sendable {
     public var captionsEnabled = true
     public var cues: [CaptionCue]
 
-    public init(layout: CreatorLayout, cues: [CaptionCue]) {
+    public init(layout: CreatorLayout, cues: [CaptionCue], captionsEnabled: Bool = true) {
+        self.captionsEnabled = captionsEnabled
         background = layout == .framed ? .midnight : .none
         self.cues = cues
     }

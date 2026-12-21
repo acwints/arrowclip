@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let drawItem = NSMenuItem(title: "Draw Mode", action: #selector(toggleDraw), keyEquivalent: "d")
     private let discardItem = NSMenuItem(title: "Discard Recording", action: #selector(discard), keyEquivalent: "")
     private let transcriptItem = NSMenuItem(title: "Copy Last Transcript", action: #selector(copyTranscript), keyEquivalent: "")
+    private let editItem = NSMenuItem(title: "Edit Last Recording…", action: #selector(editLastRecording), keyEquivalent: "")
     private let shareItem = NSMenuItem(title: "Copy Share Link…", action: #selector(shareLastRecording), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
 
@@ -68,6 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         transcriptItem.target = self
         menu.addItem(transcriptItem)
+        editItem.target = self
+        menu.addItem(editItem)
         shareItem.target = self
         menu.addItem(shareItem)
         menu.addItem(withTitle: "Open Workspace…", action: #selector(openWorkspace), keyEquivalent: "").target = self
@@ -90,8 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.library.restoreAfterRecording()
         }
         session.onActiveChanged = { [weak self] active in self?.recordingChanged(active) }
-        session.onRecordingSaved = { [weak self] folder, creator in
-            self?.library.recordingSaved(folder, creator: creator)
+        session.onRecordingSaved = { [weak self] folder in
+            self?.library.recordingSaved(folder)
         }
         session.onPermissionRequired = { [weak self] in
             self?.onboarding.show(reason: .missingScreenRecording)
@@ -192,8 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         discardItem.isHidden = !session.canDraw
         transcriptItem.isEnabled = !busy && lastTranscript() != nil
         shareItem.isEnabled = !busy && latestRecording() != nil
-        let creator = session.store.recordings().first.flatMap { session.store.info(at: $0)?.creatorLayout }
-        shareItem.title = creator == nil ? "Copy Share Link…" : "Edit Last Recording…"
+        editItem.isEnabled = shareItem.isEnabled
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -215,16 +217,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func lastTranscript() -> String? {
         guard let folder = session.store.recordings().first, let info = session.store.info(at: folder) else { return nil }
-        let text = session.store.libraryDetails(at: folder).creator?.cues.map(\.text).joined(separator: " ") ?? info.transcript
+        let text = info.transcript(edited: session.store.libraryDetails(at: folder).creator)
         return text.isEmpty ? nil : text
     }
 
-    private func latestRecording() -> (file: URL, createdAt: Date)? {
+    private func latestRecording() -> (folder: URL, info: RecordingInfo)? {
         guard let folder = session.store.recordings().first,
               let recording = session.store.info(at: folder) else { return nil }
         let file = folder.appendingPathComponent(RecordingStore.videoName)
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        return (file, recording.createdAt)
+        return (folder, recording)
     }
 
     @objc private func newRecording() { session.prepareRecording() }
@@ -244,12 +246,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func shareLastRecording() {
         guard !session.isBusy, let recording = latestRecording() else { return }
-        let folder = recording.file.deletingLastPathComponent()
-        if session.store.info(at: folder)?.creatorLayout != nil {
-            library.recordingSaved(folder, creator: true)
-        } else {
-            hostedShare.show(video: recording.file, createdAt: recording.createdAt)
+        let details = session.store.libraryDetails(at: recording.folder)
+        if RenderedClip.ready(in: recording.folder, recipe: .init(info: recording.info, details: details)) == nil {
+            session.showToast("Preparing video…")
         }
+        Task {
+            do {
+                let file = try await RenderedClip.file(in: recording.folder, info: recording.info, details: details)
+                hostedShare.show(video: file, createdAt: recording.info.createdAt, title: details.title)
+            } catch {
+                Log.write("share: could not prepare video: \(error)")
+                session.showToast("Couldn’t prepare this video")
+            }
+        }
+    }
+
+    @objc private func editLastRecording() {
+        guard !session.isBusy, let recording = latestRecording() else { return }
+        library.edit(recording.folder)
     }
 
     @objc private func checkUpdates() {

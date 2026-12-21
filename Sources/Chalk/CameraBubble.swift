@@ -8,16 +8,15 @@ import Vision
 /// It is an ordinary on-screen window, so the screen recording captures it.
 /// Frames are mirrored; optionally the person is shown on black and a logo is drawn near the top.
 @MainActor
-final class CameraBubble: NSObject, NSWindowDelegate {
+final class CameraBubble {
     private var panel: NSPanel?
     private var session: AVCaptureSession?
     private var renderer: CameraFrameRenderer?
     private let sessionQueue = DispatchQueue(label: "chalk.camera")
-    private var placement: (layout: CaptureOverlayLayout, showCaptions: Bool)?
 
     func show(
         in captureFrame: CGRect, format: CaptureFormat, showCaptions: Bool,
-        creatorLayout: CreatorLayout? = nil, level: NSWindow.Level, backdrop: Bool, studioLight: Bool, logoPath: String?
+        creatorLayout: CreatorLayout, level: NSWindow.Level, backdrop: Bool, studioLight: Bool, logoPath: String?
     ) async -> Bool {
         guard panel == nil else { return true }
         guard await Permissions.request(.video), let device = AVCaptureDevice.default(for: .video),
@@ -34,17 +33,14 @@ final class CameraBubble: NSObject, NSWindowDelegate {
 
         let layout = CaptureOverlayLayout(frame: captureFrame, format: format)
         let split = creatorLayout == .split
-        let diameter = layout.cameraFrame(avoidingCaptions: false).width
-        let origin = creatorLayout == .bubble ? CreatorLayout.bubbleOrigin(in: captureFrame, diameter: diameter) : nil
         let rect = split ? CreatorLayout.cameraRegion(in: captureFrame)
-            : layout.cameraFrame(avoidingCaptions: showCaptions, origin: origin)
+            : layout.cameraFrame(avoidingCaptions: showCaptions)
         let win = BubblePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.level = level
         win.isOpaque = false
         win.backgroundColor = .clear
         win.hasShadow = !split
         win.ignoresMouseEvents = split
-        win.isMovableByWindowBackground = true
         win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
         let view = BubbleView(frame: NSRect(origin: .zero, size: rect.size))
@@ -71,8 +67,17 @@ final class CameraBubble: NSObject, NSWindowDelegate {
 
         win.contentView = view
         panel = win
-        placement = split ? nil : (layout, showCaptions)
-        win.delegate = self
+        if !split {
+            view.onDrag = { [weak win] in win?.setFrameOrigin(layout.cameraFrame(avoidingCaptions: false, origin: $0).origin) }
+            view.onDrop = { [weak win] origin in
+                let frame = layout.settledCameraFrame(origin: origin, avoidingCaptions: showCaptions)
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.18
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    win?.animator().setFrame(frame, display: true)
+                }
+            }
+        }
         win.orderFrontRegardless()
         self.session = session
         self.renderer = renderer
@@ -81,22 +86,11 @@ final class CameraBubble: NSObject, NSWindowDelegate {
     }
 
     func hide() {
-        panel?.delegate = nil
         panel?.orderOut(nil)
         panel = nil
-        placement = nil
         if let s = session { sessionQueue.async { s.stopRunning() } }
         session = nil
         renderer = nil
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        guard let panel, notification.object as? NSPanel === panel, let placement else { return }
-        let original = panel.frame.origin
-        let safe = placement.layout.cameraFrame(avoidingCaptions: placement.showCaptions, origin: original).origin
-        if original.x.rounded() != safe.x.rounded() || original.y.rounded() != safe.y.rounded() {
-            panel.setFrameOrigin(safe)
-        }
     }
 
     /// Any image NSImage can read (PNG, PDF, SVG); drawn as-is, so use a light logo on a transparent background.
@@ -228,5 +222,44 @@ private final class BubblePanel: NSPanel {
 }
 
 private final class BubbleView: NSView {
-    override var mouseDownCanMoveWindow: Bool { true }
+    var onDrag: ((CGPoint) -> Void)?
+    var onDrop: ((CGPoint) -> Void)?
+    /// From the pointer to the window's origin, so the bubble stays where it was grabbed.
+    private var grip: CGPoint?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { if grip == nil { NSCursor.openHand.set() } }
+    override func mouseExited(with event: NSEvent) { if grip == nil { NSCursor.arrow.set() } }
+
+    override func mouseDown(with event: NSEvent) {
+        guard onDrag != nil, let window else { return }
+        let pointer = NSEvent.mouseLocation
+        grip = CGPoint(x: window.frame.minX - pointer.x, y: window.frame.minY - pointer.y)
+        NSCursor.closedHand.set()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let origin = dragOrigin { onDrag?(origin) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let origin = dragOrigin else { return }
+        grip = nil
+        NSCursor.openHand.set()
+        onDrop?(origin)
+    }
+
+    private var dragOrigin: CGPoint? {
+        guard let grip else { return nil }
+        let pointer = NSEvent.mouseLocation
+        return CGPoint(x: pointer.x + grip.x, y: pointer.y + grip.y)
+    }
 }

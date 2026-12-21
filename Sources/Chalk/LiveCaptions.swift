@@ -27,6 +27,9 @@ final class LiveCaptions {
         }
     }
     private let state = State()
+    /// The phrase to draw into the video, or nil when it clears.
+    var onChange: ((String?) -> Void)?
+    private var isActive = false
     private var panel: NSPanel?
     private var hide: DispatchWorkItem?
 
@@ -45,6 +48,13 @@ final class LiveCaptions {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.contentView = NSHostingView(rootView: CaptionView(state: state, layout: layout))
         panel = window
+        isActive = true
+    }
+
+    /// Captions still reach the video; only the on-screen preview goes away.
+    func closePreview() {
+        panel?.orderOut(nil)
+        panel = nil
     }
 
     /// Register the empty preview before ScreenCaptureKit enumerates windows to exclude.
@@ -56,11 +66,15 @@ final class LiveCaptions {
 
     func update(_ text: String) {
         let phrase = CaptionText.visiblePhrase(text)
-        guard !phrase.isEmpty, let panel else { return }
+        guard !phrase.isEmpty, isActive else { return }
         hide?.cancel()
         state.text = phrase
-        panel.orderFrontRegardless()
-        let item = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
+        panel?.orderFrontRegardless()
+        onChange?(phrase)
+        let item = DispatchWorkItem { [weak self] in
+            self?.panel?.orderOut(nil)
+            self?.onChange?(nil)
+        }
         hide = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5, execute: item)
     }
@@ -68,6 +82,7 @@ final class LiveCaptions {
     func close() {
         hide?.cancel()
         hide = nil
+        isActive = false
         panel?.orderOut(nil)
         panel = nil
         state.text = ""

@@ -40,6 +40,90 @@ final class ClipExportTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: source), original)
     }
 
+    /// The screen is still, so no new frames arrive while the caption appears and clears.
+    func testLiveCopyShowsCaptionsOnAStillScreen() async throws {
+        let folder = try makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("copy.mp4")
+        let copy = try LiveCopyWriter(url: url, width: 640, height: 360, recordAudio: false,
+                                      edit: CreatorEdit(layout: .screen, cues: []))
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 640, 360, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+        let frame = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(frame, [])
+        memset(CVPixelBufferGetBaseAddress(frame), 0, CVPixelBufferGetDataSize(frame))
+        CVPixelBufferUnlockBaseAddress(frame, [])
+        func time(_ seconds: Double) -> CMTime { CMTime(seconds: 500 + seconds, preferredTimescale: 600) }
+        copy.append(frame, at: time(0))
+        try await Task.sleep(for: .milliseconds(100))
+        copy.setCaption("Hello", at: time(1))
+        try await Task.sleep(for: .milliseconds(100))
+        copy.setCaption(nil, at: time(2))
+        copy.append(frame, at: time(1.5)) // Arrives late; must not break the file.
+        try await Task.sleep(for: .milliseconds(100))
+        copy.append(frame, at: time(3))
+        let finished = await copy.finish()
+        XCTAssertTrue(finished)
+        XCTAssertTrue(copy.showedCaption)
+        let before = try await brightest(url, at: 0.5)
+        let during = try await brightest(url, at: 1.5)
+        let after = try await brightest(url, at: 2.5)
+        XCTAssertLessThan(before, 60)
+        XCTAssertGreaterThan(during, 180)
+        XCTAssertLessThan(after, 60)
+    }
+
+    @MainActor func testPastedCopyFollowsEditsAndLeavesOriginalAlone() async throws {
+        let root = try makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = RecordingStore(root: root)
+        let folder = try store.makeFolder()
+        let source = folder.appendingPathComponent(RecordingStore.videoName)
+        let copy = folder.appendingPathComponent(RecordingStore.copyName)
+        try await writePortraitMovie(to: source)
+        let original = try Data(contentsOf: source)
+        var info = RecordingInfo(createdAt: Date(timeIntervalSince1970: 1_700_000_000), durationSeconds: 2, sourceApp: "",
+                                 sourceBundleID: "", sourceWindowTitle: "", transcript: "one")
+        XCTAssertEqual(RenderedClip.ready(in: folder, recipe: .init(info: info, details: .init())), source)
+
+        // The recorder already wrote a matching copy.
+        info.creatorLayout = .screen
+        info.originalCaptions = [CaptionCue(start: 0.1, end: 1.0 / 3, text: "one")]
+        try store.finish(folder: folder, info: info, contactSheetJPEG: nil)
+        XCTAssertNil(RenderedClip.ready(in: folder, recipe: .init(info: info, details: .init())))
+        try Data("live copy".utf8).write(to: copy)
+        try RenderedClip.markCurrent(in: folder, recipe: .init(info: info, details: .init()))
+        let saved = try XCTUnwrap(store.info(at: folder))
+        XCTAssertEqual(RenderedClip.ready(in: folder, recipe: .init(info: saved, details: .init())), copy)
+
+        var details = RecordingLibraryDetails(trimStart: 0.5, trimEnd: 1.5)
+        details.creator = CreatorEdit(layout: .framed, cues: [CaptionCue(start: 0.1, end: 1, text: "two")])
+        XCTAssertNil(RenderedClip.ready(in: folder, recipe: .init(info: saved, details: details)))
+        let edited = details
+        async let first = RenderedClip.file(in: folder, info: saved, details: edited)
+        async let second = RenderedClip.file(in: folder, info: saved, details: edited)
+        let files = try await [first, second]
+        XCTAssertEqual(files, [copy, copy])
+        let length = try await AVURLAsset(url: copy).load(.duration).seconds
+        XCTAssertEqual(length, 1, accuracy: 0.12)
+        XCTAssertEqual(RenderedClip.ready(in: folder, recipe: .init(info: saved, details: details)), copy)
+        XCTAssertNil(RenderedClip.ready(in: folder, recipe: .init(info: saved, details: .init())))
+        XCTAssertEqual(try Data(contentsOf: source), original)
+    }
+
+    private func brightest(_ url: URL, at seconds: Double) async throws -> UInt8 {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                          bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = try XCTUnwrap(ctx.data?.assumingMemoryBound(to: UInt8.self))
+        return UnsafeBufferPointer(start: data, count: image.width * image.height).max() ?? 0
+    }
+
     func testTrimExportsMP4WithAudioAndPortraitOrientation() async throws {
         let folder = try makeTemporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

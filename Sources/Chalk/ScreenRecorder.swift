@@ -13,6 +13,8 @@ struct FinishedRecording: Sendable {
     var durationSeconds: Double
     var transcript: String
     var cues: [CaptionCue]
+    /// The captioned copy written during recording is complete and matches `cues`.
+    var copyReady: Bool
 }
 
 /// Screen + drawing + microphone recorder built on ScreenCaptureKit and AVAssetWriter. While recording it keeps
@@ -31,6 +33,7 @@ final class ScreenRecorder {
     private var timeline = CaptionTimeline()
     private var videoStart: TimeInterval = 0
     private var recordedAudioTrack = false
+    private var captionsEnabled = true
 
     var onCaptionError: ((String) -> Void)?
     /// ScreenCaptureKit ended the stream on its own (sharing stopped from the menu bar, display disconnected).
@@ -38,8 +41,8 @@ final class ScreenRecorder {
 
     func start(
         outputURL url: URL,
-        showCaptions: Bool,
-        creator: Bool,
+        copyURL: URL,
+        edit: CreatorEdit,
         format: CaptureFormat,
         displayID: CGDirectDisplayID?,
         displayFrame: CGRect,
@@ -52,12 +55,13 @@ final class ScreenRecorder {
         defer { isStarting = false }
 
         timeline = CaptionTimeline()
+        captionsEnabled = edit.captionsEnabled
         audio.onWords = nil
         let micAuthorized = await Permissions.request(.audio)
         var captionWindowID: CGWindowID?
-        if micAuthorized, showCaptions {
+        if micAuthorized, edit.captionsEnabled {
             captions.prepare(captureFrame: captureFrame, format: format)
-            if creator { captionWindowID = captions.registerPreview() }
+            captionWindowID = captions.registerPreview()
         }
         guard let displayID,
               let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
@@ -74,11 +78,9 @@ final class ScreenRecorder {
 
         // Start captions before the stream so the first words are not lost or late.
         if micAuthorized {
-            // If the preview cannot be excluded, keep it hidden rather than baking in uneditable text.
-            if creator, !content.windows.contains(where: { $0.windowID == captionWindowID }) {
-                captions.close()
-            }
-            startTranscription(creator: creator)
+            // If the preview cannot be excluded, keep it hidden rather than baking text into the original.
+            if !content.windows.contains(where: { $0.windowID == captionWindowID }) { captions.closePreview() }
+            startTranscription()
         }
 
         let dockLayer = Int(CGWindowLevelForKey(.dockWindow))
@@ -93,7 +95,7 @@ final class ScreenRecorder {
         let size = VideoGeometry.size(points: sourceRect.size, scale: backingScale, format: format)
 
         for attempt in CaptureAttempt.plan(micAuthorized: micAuthorized) {
-            if await startStream(attempt, url: url, filter: filter, sourceRect: sourceRect, size: size, creator: creator) {
+            if await startStream(attempt, url: url, copyURL: copyURL, filter: filter, sourceRect: sourceRect, size: size, edit: edit) {
                 videoStart = ProcessInfo.processInfo.systemUptime
                 startedAt = Date()
                 outputURL = url
@@ -110,22 +112,24 @@ final class ScreenRecorder {
     /// One attempt at starting the screen stream. A half-started stream can keep the microphone open in
     /// replayd, so a failed attempt always stops it.
     private func startStream(
-        _ attempt: CaptureAttempt, url: URL, filter: SCContentFilter, sourceRect: CGRect, size: (width: Int, height: Int), creator: Bool
+        _ attempt: CaptureAttempt, url: URL, copyURL: URL, filter: SCContentFilter, sourceRect: CGRect,
+        size: (width: Int, height: Int), edit: CreatorEdit
     ) async -> Bool {
-        try? FileManager.default.removeItem(at: url)
+        for file in [url, copyURL] { try? FileManager.default.removeItem(at: file) }
         let cfg = SCStreamConfiguration()
         cfg.width = size.width
         cfg.height = size.height
         cfg.sourceRect = sourceRect
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
-        cfg.queueDepth = 5
+        cfg.queueDepth = 8 // Two encoders and the last frame hold buffers.
         cfg.showsCursor = true
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.captureMicrophone = attempt.recordsMic
 
         var pending: SCStream?
         do {
-            let col = try StreamFrameCollector(outputURL: url, width: size.width, height: size.height, recordAudio: attempt.recordsMic, creator: creator)
+            let col = try StreamFrameCollector(outputURL: url, copyURL: copyURL, width: size.width, height: size.height,
+                                               recordAudio: attempt.recordsMic, edit: edit)
             col.onStreamError = { [weak self, weak col] error in
                 Task { @MainActor in
                     guard let self, let col, self.collector === col else { return }
@@ -145,7 +149,7 @@ final class ScreenRecorder {
         } catch {
             Log.write("recorder: start failed (\(attempt)): \(error)")
             if let pending { try? await pending.stopCapture() }
-            try? FileManager.default.removeItem(at: url)
+            for file in [url, copyURL] { try? FileManager.default.removeItem(at: file) }
             return false
         }
     }
@@ -161,12 +165,11 @@ final class ScreenRecorder {
         captions.close()
     }
 
-    private func startTranscription(creator: Bool) {
+    private func startTranscription() {
         transcript = TranscriptAccumulator()
-        if creator {
-            audio.onWords = { [weak self] words, final in
-                self?.timeline.receive(words, isFinal: final)
-            }
+        captions.onChange = { [weak self] text in self?.collector?.setCaption(text) }
+        audio.onWords = { [weak self] words, final in
+            self?.timeline.receive(words, isFinal: final)
         }
         audio.onTranscript = { [weak self] line in
             guard let self else { return }
@@ -240,15 +243,10 @@ final class ScreenRecorder {
         }
 
         Log.write("recorder: finished \(String(format: "%.1fs", duration)) \(frames.count) keyframes transcript=\(text.count)c -> \(url.lastPathComponent)")
-        let mediaDuration: Double?
-        if audio.onWords != nil {
-            mediaDuration = try? await AVURLAsset(url: url).load(.duration).seconds
-        } else {
-            mediaDuration = nil
-        }
+        let mediaDuration = try? await AVURLAsset(url: url).load(.duration).seconds
         let length = mediaDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? duration
         var cues = timeline.phrases(offset: offset, duration: length)
-        if audio.onWords != nil, cues.isEmpty, !text.isEmpty {
+        if cues.isEmpty, !text.isEmpty {
             // File recovery may only provide plain text. Seed editable phrases across the clip.
             let words = text.split(whereSeparator: \.isWhitespace)
             let interval = length / Double(max(1, words.count))
@@ -258,7 +256,8 @@ final class ScreenRecorder {
             }, isFinal: true)
             cues = fallback.phrases(offset: 0, duration: length)
         }
-        return FinishedRecording(videoURL: url, contactSheetJPEG: sheetJPEG, durationSeconds: length, transcript: text, cues: cues)
+        return FinishedRecording(videoURL: url, contactSheetJPEG: sheetJPEG, durationSeconds: length, transcript: text, cues: cues,
+                                 copyReady: result.wroteCopy && (cues.isEmpty || !captionsEnabled || result.copyHasCaptions))
     }
 
     func discard() {
@@ -286,12 +285,13 @@ final class ScreenRecorder {
 
 /// Writes the video and picks keyframes. Mutable state is touched only on `sampleQueue`, except
 /// `annotationDirty` and `finished`, which are guarded by `stateLock`.
-private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let sampleQueue = DispatchQueue(label: "chalk.recorder.samples", qos: .userInitiated)
 
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
     private let audioInput: AVAssetWriterInput?
+    private let copy: LiveCopyWriter?
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     private let stateLock = NSLock()
@@ -303,44 +303,25 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
 
     private var keyframes = KeyframeSelector<CGImage>()
 
+    struct Finished {
+        var wroteVideo: Bool
+        var keyframes: [(seconds: Double, image: CGImage)]
+        var wroteCopy: Bool
+        var copyHasCaptions: Bool
+    }
+
     /// Called on the sample queue when ScreenCaptureKit stops the stream with an error.
     var onStreamError: (@Sendable (Error) -> Void)?
 
-    init(outputURL: URL, width: Int, height: Int, recordAudio: Bool, creator: Bool) throws {
-        self.writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-        self.writer.shouldOptimizeForNetworkUse = true
-        let videoSettings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: creator ? 6_000_000 : 1_500_000,
-                AVVideoMaxKeyFrameIntervalKey: 120,
-                AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoAllowFrameReorderingKey: true,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            ],
-        ]
-        let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-        vInput.expectsMediaDataInRealTime = true
-        self.videoInput = vInput
-        if writer.canAdd(vInput) { writer.add(vInput) }
-
-        if recordAudio {
-            let audioSettings: [String: Any] = [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVNumberOfChannelsKey: 1,
-                AVSampleRateKey: 48_000,
-                AVEncoderBitRateKey: 64_000,
-            ]
-            let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
-            aInput.expectsMediaDataInRealTime = true
-            self.audioInput = aInput
-            if writer.canAdd(aInput) { writer.add(aInput) }
-        } else {
-            self.audioInput = nil
+    init(outputURL: URL, copyURL: URL, width: Int, height: Int, recordAudio: Bool, edit: CreatorEdit) throws {
+        (writer, videoInput, audioInput) = try MovieWriter.make(url: outputURL, width: width, height: height,
+                                                                recordAudio: recordAudio, bitRate: 6_000_000)
+        do {
+            copy = try LiveCopyWriter(url: copyURL, width: width, height: height, recordAudio: recordAudio, edit: edit)
+        } catch {
+            Log.write("recorder: captioned copy unavailable: \(error)")
+            copy = nil
         }
-
         super.init()
         writer.startWriting()
     }
@@ -349,6 +330,16 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
         stateLock.lock()
         annotationDirty = true
         stateLock.unlock()
+    }
+
+    func setCaption(_ text: String?) {
+        sampleQueue.async { [self] in
+            stateLock.lock()
+            let isDone = finished
+            stateLock.unlock()
+            // ScreenCaptureKit stamps frames with the host clock.
+            if !isDone { copy?.setCaption(text, at: CMClockGetTime(CMClockGetHostTimeClock())) }
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -393,6 +384,7 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
                 wroteVideo = true
             }
         }
+        if let frame = CMSampleBufferGetImageBuffer(sampleBuffer) { copy?.append(frame, at: pts) }
 
         let elapsed = max(0, CMTimeGetSeconds(CMTimeSubtract(pts, firstPTS)))
         guard keyframes.wantsSample(at: elapsed),
@@ -409,11 +401,13 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
     }
 
     private func handleAudioSample(_ sampleBuffer: CMSampleBuffer) {
-        guard sessionStarted, let audioInput, audioInput.isReadyForMoreMediaData else { return }
+        guard sessionStarted else { return }
+        copy?.appendAudio(sampleBuffer)
+        guard let audioInput, audioInput.isReadyForMoreMediaData else { return }
         _ = audioInput.append(sampleBuffer)
     }
 
-    func finish() async -> (wroteVideo: Bool, keyframes: [(seconds: Double, image: CGImage)]) {
+    func finish() async -> Finished {
         await withCheckedContinuation { cont in
             sampleQueue.async { [self] in
                 stateLock.lock()
@@ -425,12 +419,17 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
                     audioInput?.markAsFinished()
                     let wrote = wroteVideo
                     let finalFrames = keyframes.finalize().map { (seconds: $0.seconds, image: $0.frame) }
-                    writer.finishWriting {
-                        cont.resume(returning: (wrote && self.writer.status == .completed, finalFrames))
+                    Task {
+                        async let copied = self.copy?.finish() ?? false
+                        await self.writer.finishWriting()
+                        let wroteCopy = await copied
+                        cont.resume(returning: Finished(wroteVideo: wrote && self.writer.status == .completed, keyframes: finalFrames,
+                                                        wroteCopy: wroteCopy, copyHasCaptions: self.copy?.showedCaption ?? false))
                     }
                 } else {
                     writer.cancelWriting()
-                    cont.resume(returning: (false, []))
+                    copy?.cancel()
+                    cont.resume(returning: Finished(wroteVideo: false, keyframes: [], wroteCopy: false, copyHasCaptions: false))
                 }
             }
         }
@@ -442,6 +441,7 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
             finished = true
             stateLock.unlock()
             writer.cancelWriting()
+            copy?.cancel()
         }
     }
 }

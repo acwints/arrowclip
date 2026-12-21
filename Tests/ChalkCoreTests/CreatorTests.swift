@@ -72,4 +72,16 @@ final class CreatorTests: XCTestCase {
         XCTAssertLessThan(safe.maxX, portrait.maxX - 70)
         XCTAssertGreaterThan(safe.minY, portrait.minY + 180)
     }
+
+    func testCaptionsBurnedIntoOlderRecordingsStaySearchable() {
+        var info = RecordingInfo(createdAt: Date(), durationSeconds: 2, sourceApp: "", sourceBundleID: "",
+                                 sourceWindowTitle: "", transcript: "spoken")
+        XCTAssertFalse(info.originalEdit.needsRender)
+        XCTAssertEqual(info.transcript(edited: info.originalEdit), "spoken")
+        info.originalCaptions = [CaptionCue(start: 0, end: 1, text: "spoken")]
+        XCTAssertTrue(info.originalEdit.needsRender)
+        XCTAssertEqual(info.transcript(edited: CreatorEdit(layout: .screen, cues: [])), "")
+        info.captionsEnabled = false
+        XCTAssertFalse(info.originalEdit.needsRender)
+    }
 }

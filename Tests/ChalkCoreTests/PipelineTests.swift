@@ -163,6 +163,19 @@ final class CapturePlanTests: XCTestCase {
         }
     }
 
+    func testDroppedCameraSnapsToEdgesAndClearsCaptions() {
+        let frame = CGRect(x: 100, y: 50, width: 540, height: 960)
+        let layout = CaptureOverlayLayout(frame: frame, format: .portrait)
+        let topRight = layout.settledCameraFrame(origin: CGPoint(x: 465, y: 830), avoidingCaptions: true)
+        XCTAssertEqual(topRight.maxX, frame.maxX - 24)
+        XCTAssertEqual(topRight.maxY, frame.maxY - 24)
+        let middle = CGPoint(x: 280, y: 560)
+        XCTAssertEqual(layout.settledCameraFrame(origin: middle, avoidingCaptions: true).origin, middle)
+        let onCaptions = CGPoint(x: 280, y: layout.captionFrame.minY)
+        XCTAssertFalse(layout.settledCameraFrame(origin: onCaptions, avoidingCaptions: true).intersects(layout.captionFrame))
+        XCTAssertEqual(layout.settledCameraFrame(origin: onCaptions, avoidingCaptions: false).origin, onCaptions)
+    }
+
     func testCaptureExcludesTopBarAndBottomDock() throws {
         let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let usable = CGRect(x: 0, y: 70, width: 1512, height: 874)

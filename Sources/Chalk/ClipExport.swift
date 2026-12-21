@@ -18,7 +18,8 @@ enum ClipExport {
     }
 
     /// Export into a sibling folder so a failed export leaves any existing destination intact.
-    static func export(source: URL, to destination: URL, trim: ClosedRange<Double>?, creator: CreatorEdit? = nil) async throws {
+    static func export(source: URL, to destination: URL, trim: ClosedRange<Double>?, creator: CreatorEdit? = nil,
+                       bitRate: Int? = nil) async throws {
         let original = try identity(of: source)
         guard let original else { throw CocoaError(.fileNoSuchFile) }
         let previousDestination = try identity(of: destination)
@@ -49,6 +50,7 @@ enum ClipExport {
             session.videoComposition = try await CreatorComposition.make(asset: asset, edit: creator)
             session.timeRange = CMTimeRange(start: start, end: end)
             session.shouldOptimizeForNetworkUse = true
+            if let bitRate { session.fileLengthLimit = Int64((end - start).seconds * Double(bitRate + 64_000) / 8) + 100_000 }
             try await session.export(to: output, as: .mp4)
         } else {
             try fm.copyItem(at: source.resolvingSymlinksInPath(), to: output)
