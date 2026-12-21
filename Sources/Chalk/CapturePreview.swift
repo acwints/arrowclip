@@ -9,6 +9,7 @@ final class CapturePreview: NSObject {
     private let guide: CaptureGuideView
     private let screenArea: CGRect
     private let usableArea: CGRect
+    private let onChooseLayout: () -> Void
     private let onStartNow: () -> Void
     private let onCancel: () -> Void
     private let onFormatChanged: (CaptureFormat) -> Void
@@ -42,7 +43,8 @@ final class CapturePreview: NSObject {
         screen: NSScreen,
         format: CaptureFormat,
         initialCustomFrame: CGRect? = nil,
-        creator: Bool = false,
+        chooseLayout: Bool,
+        onChooseLayout: @escaping () -> Void,
         onStartNow: @escaping () -> Void,
         onCancel: @escaping () -> Void,
         onFormatChanged: @escaping (CaptureFormat) -> Void,
@@ -55,7 +57,8 @@ final class CapturePreview: NSObject {
         screenArea = full
         usableArea = usable
         self.format = format
-        creatorLayout = creator ? .screen : nil
+        creatorLayout = chooseLayout ? .screen : nil
+        self.onChooseLayout = onChooseLayout
         self.onStartNow = onStartNow
         self.onCancel = onCancel
         self.onFormatChanged = onFormatChanged
@@ -198,6 +201,18 @@ final class CapturePreview: NSObject {
         updateFrame()
     }
 
+    @objc private func showLayouts(_ sender: NSButton) {
+        guard !isClosed, creatorLayout == nil else { return }
+        onChooseLayout()
+        hideHint()
+        creatorLayout = .screen
+        sender.isHidden = true
+        layouts.isHidden = false
+        startNow.title = "Record"
+        updateFrame()
+        panel.makeFirstResponder(guide)
+    }
+
     @objc private func layoutChanged() {
         guard CreatorLayout.allCases.indices.contains(layouts.selectedSegment) else { return }
         creatorLayout = CreatorLayout.allCases[layouts.selectedSegment]
@@ -275,22 +290,38 @@ final class CapturePreview: NSObject {
         controls.spacing = 10
         controls.detachesHiddenViews = true
         controls.addArrangedSubview(formats)
-        if creatorLayout != nil {
+        if creatorLayout == nil {
+            let choose = NSButton(title: "Layouts…", target: self, action: #selector(showLayouts(_:)))
+            choose.bezelStyle = .rounded
+            choose.toolTip = "Choose a layout and edit captions after recording"
+            controls.addArrangedSubview(choose)
+        } else {
             startNow.title = "Record"
-            layouts.selectedSegment = 0
-            layouts.target = self
-            layouts.action = #selector(layoutChanged)
-            layouts.setAccessibilityLabel("Creator layout")
-            layouts.setToolTip("Camera above the screen in portrait", forSegment: 2)
-            layouts.setToolTip("Inset video with an editable background", forSegment: 3)
-            controls.addArrangedSubview(layouts)
         }
+        layouts.isHidden = creatorLayout == nil
+        layouts.selectedSegment = 0
+        layouts.target = self
+        layouts.action = #selector(layoutChanged)
+        layouts.setAccessibilityLabel("Recording layout")
+        layouts.setToolTip("Camera above the screen in portrait", forSegment: 2)
+        layouts.setToolTip("Inset video with an editable background", forSegment: 3)
+        controls.addArrangedSubview(layouts)
         controls.addArrangedSubview(cancel)
         controls.addArrangedSubview(startNow)
         applyMaterial(to: toolbar)
+        toolbar.translatesAutoresizingMaskIntoConstraints = false
+        controls.translatesAutoresizingMaskIntoConstraints = false
         toolbar.addSubview(controls)
         guide.addSubview(toolbar)
-        positionToolbar()
+        let usableLocal = usableArea.offsetBy(dx: -screenArea.minX, dy: -screenArea.minY)
+        NSLayoutConstraint.activate([
+            controls.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 12),
+            controls.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -12),
+            controls.topAnchor.constraint(equalTo: toolbar.topAnchor, constant: 9),
+            controls.bottomAnchor.constraint(equalTo: toolbar.bottomAnchor, constant: -9),
+            toolbar.centerXAnchor.constraint(equalTo: guide.centerXAnchor, constant: usableLocal.midX - guide.bounds.midX),
+            toolbar.topAnchor.constraint(equalTo: guide.topAnchor, constant: guide.bounds.maxY - usableLocal.maxY + 16)
+        ])
 
         countdown.font = .monospacedDigitSystemFont(ofSize: 48, weight: .semibold)
         countdown.alignment = .center
@@ -305,17 +336,6 @@ final class CapturePreview: NSObject {
         hintBadge.addSubview(hintLabel)
         guide.addSubview(hintBadge)
         hintBadge.isHidden = true
-    }
-
-    private func positionToolbar() {
-        let size = controls.fittingSize
-        let padding = CGPoint(x: 12, y: 9)
-        let width = size.width + padding.x * 2
-        let height = size.height + padding.y * 2
-        let usableLocal = usableArea.offsetBy(dx: -screenArea.minX, dy: -screenArea.minY)
-        controls.frame = CGRect(origin: padding, size: size)
-        toolbar.frame = CGRect(x: usableLocal.midX - width / 2, y: usableLocal.maxY - height - 16,
-                               width: width, height: height)
     }
 
     private func applyMaterial(to background: NSVisualEffectView) {

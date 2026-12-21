@@ -17,14 +17,14 @@ struct LibraryView: View {
     @FocusState private var searching: Bool
     @FocusState private var focusedClip: URL?
 
-    private enum Filter: String, CaseIterable { case all = "All", kept = "Kept", creator = "Creator" }
+    private enum Filter: String, CaseIterable { case all = "All", kept = "Kept", editable = "Editable Captions" }
 
     private var results: [LibraryClip] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return model.clips.filter { clip in
             switch filter {
             case .kept where !clip.details.isKept: return false
-            case .creator where clip.creator == nil: return false
+            case .editable where clip.creator == nil: return false
             default: return clip.matches(term)
             }
         }
@@ -146,14 +146,14 @@ struct LibraryView: View {
                     }
                 }
                 .buttonStyle(ArrowclipActionStyle())
-                .keyboardShortcut("n").help("Record Creator Video (⌘N)")
+                .keyboardShortcut("n").help("Record (⌘N)")
             }
             .padding(.horizontal, 28).padding(.vertical, 20)
             if clips.isEmpty {
                 if !query.isEmpty {
                     ContentUnavailableView.search(text: query)
                 } else {
-                    ContentUnavailableView(filter == .all ? "No Recordings" : "No \(filter.rawValue) Recordings", systemImage: "film")
+                    ContentUnavailableView(filter == .kept ? "No Kept Recordings" : "No Recordings", systemImage: "film")
                 }
             } else {
                 ScrollViewReader { scroll in

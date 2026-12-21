@@ -87,22 +87,22 @@ Quit Arrowclip, delete `/Applications/Arrowclip.app`, and delete `~/Library/Appl
 
 The menu bar icon also has **Copy Last Transcript** and **Open Recordings Folder**.
 
-### Creator videos
+### Layouts and editable captions
 
-Choose **Record Creator Video…** from the Mac menu bar. Drag the 9:16 portrait frame into place, or choose Desktop or Custom. The dashed guide marks the area for important content. Select a layout and press **Record** or Return.
+Choose **Record…** from the Mac menu bar or **Record** in the Library. During a shortcut countdown, **Layouts…** pauses the countdown and opens the same controls. Drag the 9:16 portrait frame into place, or choose Desktop or Custom. The dashed guide marks the area for important content. Select a layout and press **Record** or Return.
 
 - **Screen** records the selected area without a camera.
 - **Bubble** adds a draggable round webcam.
 - **Split** places the webcam across the upper 36% of the portrait frame. Keep the screen content you want visible below it.
 - **Framed** adds an inset and a color background at playback and export.
 
-Stopping opens the Library caption editor. Creator videos use on-device speech recognition with a clean video source, so captions appear in the editor after recording. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. Choose a style, position and background, then **Save**. **Reset** restores the initial captions and background. Camera placement and drawings are recorded into the source.
+Stopping opens the Library caption editor. Arrowclip transcribes audio on your Mac and keeps the captions separate from the original video. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. Choose a style, position and background, then **Save**. **Reset** restores the initial captions and background. Camera placement and drawings are recorded into the source.
 
-**Copy File**, **Export** and **Share Link** render the saved appearance and trim. Open **More actions** (…) to export SRT or WebVTT files. The original MP4 and transcript stay unchanged. The regular recording shortcuts still copy immediately and keep their live captions embedded.
+**Copy File**, **Export** and **Share Link** render the saved appearance and trim. Open **More actions** (…) to export SRT or WebVTT files. The original MP4 and transcript stay unchanged. If you use a shortcut without selecting **Layouts…**, Arrowclip copies the video immediately with any live captions embedded.
 
 ### Library
 
-Choose **Open Library** in the Arrowclip menu. Filter by **All**, **Kept** or **Creator**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) starts a Creator recording.
+Choose **Open Library** in the Arrowclip menu. Filter by **All**, **Kept** or **Editable Captions**, or press **⌘F** to search titles, apps, window names and transcripts. Right-click a recording to rename it, keep it, copy its transcript or show the original in Finder. **Record** (⌘N) opens the recording controls.
 
 Open a recording and press **Space** to play or pause. Use **⌥↑** and **⌥↓** to move through the results and **⌘[** to return to the grid. Choose **Trim** (⌘T), move the start and end handles, then apply the trim. **Export** (⌘E) saves the selected range as an MP4. **Share Link** shares that range after confirmation. Choose **More actions** (…) → **Reset Trim** to restore full-length playback. The original file stays intact.
 

@@ -25,7 +25,7 @@ final class RecordingSession {
     var canDraw: Bool { state != nil }
     var isDrawModeLocked: Bool { state?.drawModeLocked ?? false }
     var recordMenuTitle: String {
-        if preview != nil { return "Cancel Countdown" }
+        if preview != nil { return countdown == nil ? "Cancel Recording Setup" : "Cancel Countdown" }
         if lifecycle.isFinishing { return "Saving Recording…" }
         return lifecycle.isActive ? "Stop Recording" : "Record Desktop"
     }
@@ -145,12 +145,12 @@ final class RecordingSession {
         return true
     }
 
-    func prepareCreator() {
+    func prepareRecording() {
         guard !isBusy else { return }
-        showPreview(format: .portrait, creator: true)
+        showPreview(format: .portrait, chooseLayout: true)
     }
 
-    private func showPreview(format: CaptureFormat, creator: Bool = false) {
+    private func showPreview(format: CaptureFormat, chooseLayout: Bool = false) {
         guard CGPreflightScreenCaptureAccess() else {
             onPermissionRequired?()
             return
@@ -166,12 +166,13 @@ final class RecordingSession {
             screen: screen,
             format: format,
             initialCustomFrame: lastCustomFrame,
-            creator: creator,
+            chooseLayout: chooseLayout,
+            onChooseLayout: { [weak self] in self?.pauseCountdown() },
             onStartNow: { [weak self] in self?.commitPreview() },
             onCancel: { [weak self] in self?.cancelPreparation() },
             onFormatChanged: { [weak self] newFormat in
                 guard let self else { return }
-                if creator { return }
+                if self.preview?.creatorLayout != nil { return }
                 if newFormat == .custom {
                     self.pauseCountdown()
                     self.preview?.showCustomHint()
@@ -193,7 +194,7 @@ final class RecordingSession {
         self.preview = preview
         preview.show()
         onActiveChanged?(true)
-        if creator { return }
+        if chooseLayout { return }
         if format == .custom {
             preview.showCustomHint()
         } else {

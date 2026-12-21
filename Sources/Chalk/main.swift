@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hostedShare = HostedShareWindow()
     private lazy var library = LibraryWindow(store: session.store, record: { [weak self] in
         guard let self, !self.session.isBusy else { return false }
-        self.recordCreator()
+        self.newRecording()
         return self.session.isActive
     }) { [weak self] video, date, title, directory in
         guard let self, !self.session.isBusy else {
@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let recordItem = NSMenuItem(title: "Record Desktop", action: #selector(toggleDesktopRecording), keyEquivalent: "a")
     private let portraitItem = NSMenuItem(title: "Record Portrait (9:16)", action: #selector(togglePortraitRecording), keyEquivalent: "s")
-    private let creatorItem = NSMenuItem(title: "Record Creator Video…", action: #selector(recordCreator), keyEquivalent: "")
+    private let newRecordingItem = NSMenuItem(title: "Record…", action: #selector(newRecording), keyEquivalent: "")
     private let customItem = NSMenuItem(title: "Record Custom Area", action: #selector(toggleCustomRecording), keyEquivalent: "d")
     private let drawItem = NSMenuItem(title: "Draw Mode", action: #selector(toggleDraw), keyEquivalent: "d")
     private let discardItem = NSMenuItem(title: "Discard Recording", action: #selector(discard), keyEquivalent: "")
@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         portraitItem.keyEquivalentModifierMask = [.option, .shift]
         customItem.keyEquivalentModifierMask = [.option, .shift]
         drawItem.keyEquivalentModifierMask = [.option, .shift]
-        for it in [recordItem, portraitItem, customItem, creatorItem, drawItem, discardItem] {
+        for it in [newRecordingItem, recordItem, portraitItem, customItem, drawItem, discardItem] {
             it.target = self
             menu.addItem(it)
         }
@@ -185,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recordItem.isEnabled = session.isActive || !busy
         portraitItem.isHidden = busy
         customItem.isHidden = busy
-        creatorItem.isHidden = busy
+        newRecordingItem.isHidden = busy
         drawItem.isHidden = !session.canDraw
         drawItem.isEnabled = session.canDraw
         drawItem.state = session.isDrawModeLocked ? .on : .off
@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         transcriptItem.isEnabled = !busy && lastTranscript() != nil
         shareItem.isEnabled = !busy && latestRecording() != nil
         let creator = session.store.recordings().first.flatMap { session.store.info(at: $0)?.creatorLayout }
-        shareItem.title = creator == nil ? "Copy Share Link…" : "Open Creator Video…"
+        shareItem.title = creator == nil ? "Copy Share Link…" : "Edit Last Recording…"
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -227,8 +227,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (file, recording.createdAt)
     }
 
-    @objc private func recordCreator() { session.prepareCreator() }
-    @objc private func toggleDesktopRecording() { session.toggle(format: .wide) }
+    @objc private func newRecording() { session.prepareRecording() }
+    @objc private func toggleDesktopRecording() {
+        if session.isActive { session.finish() } else { session.toggle(format: .wide) }
+    }
     @objc private func togglePortraitRecording() { session.toggle(format: .portrait) }
     @objc private func toggleCustomRecording() { session.toggle(format: .custom) }
     @objc private func toggleDraw() { session.toggleDrawMode() }
