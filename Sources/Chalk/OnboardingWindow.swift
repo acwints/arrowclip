@@ -48,7 +48,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         )
 
         let controller = NSHostingController(rootView: view)
-        controller.sizingOptions = .intrinsicContentSize
+        controller.sizingOptions = [.intrinsicContentSize, .preferredContentSize]
 
         let window = NSWindow(contentViewController: controller)
         window.styleMask = [.titled, .closable, .fullSizeContentView]
@@ -58,6 +58,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.delegate = self
+        window.setContentSize(controller.view.fittingSize)
         window.center()
 
         self.window = window
