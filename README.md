@@ -87,6 +87,19 @@ Quit Arrowclip, delete `/Applications/Arrowclip.app`, and delete `~/Library/Appl
 
 The menu bar icon also has **Copy Last Transcript** and **Open Recordings Folder**.
 
+### Creator videos
+
+Choose **Record Creator Video…** from the Mac menu bar. Drag the 9:16 portrait frame into place, or choose Desktop or Custom. The dashed guide marks the area for important content. Select a layout and press **Record** or Return.
+
+- **Screen** records the selected area without a camera.
+- **Bubble** adds a draggable round webcam.
+- **Split** places the webcam across the upper 36% of the portrait frame. Keep the screen content you want visible below it.
+- **Framed** adds an inset and a color background at playback and export.
+
+Stopping opens the Library caption editor. Creator videos use on-device speech recognition with a clean video source, so captions appear in the editor after recording. Select a line’s play icon to seek, edit the text or times in seconds, or use **Add** at the playhead to create a line or divide its time range. Choose a style, position and background, then **Save**. **Reset** restores the initial captions and background. Camera placement and drawings are recorded into the source.
+
+**Copy File**, **Export MP4…** and **Share Link…** render the saved appearance and trim. Use the export menu beside **Captions** for SRT or WebVTT files. The original MP4 and transcript stay unchanged. The regular recording shortcuts still copy immediately and keep their live captions embedded.
+
 ### Library
 
 Choose **Open Library** in the Arrowclip menu. Select a recording to play it, rename it, or choose **Keep**. Choose **Trim…**, move the start and end handles, then apply the trim. **Export MP4…** saves a copy of the selected range, and **Share…** sends that range through the hosted sharing flow after you confirm. **Reset Trim** restores full-length playback. The original file stays intact.
@@ -117,7 +130,7 @@ Each recording is saved to `~/Library/Application Support/Chalk/Recordings/<yyyy
 | `contact-sheet.jpg` | Up to 6 keyframes in one image |
 | `recording.json` | `createdAt`, `durationSeconds`, `sourceApp`, `sourceBundleID`, `sourceWindowTitle`, `transcript` |
 
-Arrowclip retains the 20 most recent recordings eligible for cleanup, plus recordings that you keep or trim in the Library. Library edits are saved separately in `library.json`. The recorder writes `recording.json` last, so other apps can treat a folder as complete once it exists.
+Arrowclip retains the 20 most recent recordings eligible for cleanup, plus recordings that you keep, trim or customize in the Library. Library edits are saved separately in `library.json`. The recorder writes `recording.json` last, so other apps can treat a folder as complete once it exists.
 
 ## Settings
 

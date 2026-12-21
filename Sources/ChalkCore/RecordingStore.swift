@@ -9,6 +9,8 @@ public struct RecordingInfo: Codable, Equatable, Sendable {
     public var sourceWindowTitle: String
     public var transcript: String
     public var captureFormat: CaptureFormat?
+    public var creatorLayout: CreatorLayout?
+    public var originalCaptions: [CaptionCue]?
 
     public init(createdAt: Date, durationSeconds: Double, sourceApp: String, sourceBundleID: String,
                 sourceWindowTitle: String, transcript: String, captureFormat: CaptureFormat? = nil) {
@@ -28,6 +30,7 @@ public struct RecordingLibraryDetails: Codable, Equatable, Sendable {
     public var isKept: Bool
     public var trimStart: Double?
     public var trimEnd: Double?
+    public var creator: CreatorEdit?
 
     public init(title: String? = nil, isKept: Bool = false, trimStart: Double? = nil, trimEnd: Double? = nil) {
         self.title = title
@@ -132,7 +135,7 @@ public struct RecordingStore: Sendable {
 
     private func preservesOriginal(at folder: URL) -> Bool {
         guard let details = try? readLibraryDetails(at: folder) else { return true }
-        return details.isKept || details.trimStart != nil || details.trimEnd != nil
+        return details.isKept || details.trimStart != nil || details.trimEnd != nil || details.creator != nil
     }
 
     public var nextCaptureFormat: CaptureFormat {

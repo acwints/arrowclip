@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private let recordItem = NSMenuItem(title: "Record Desktop", action: #selector(toggleDesktopRecording), keyEquivalent: "a")
     private let portraitItem = NSMenuItem(title: "Record Portrait (9:16)", action: #selector(togglePortraitRecording), keyEquivalent: "s")
+    private let creatorItem = NSMenuItem(title: "Record Creator Video…", action: #selector(recordCreator), keyEquivalent: "")
     private let customItem = NSMenuItem(title: "Record Custom Area", action: #selector(toggleCustomRecording), keyEquivalent: "d")
     private let drawItem = NSMenuItem(title: "Draw Mode", action: #selector(toggleDraw), keyEquivalent: "d")
     private let discardItem = NSMenuItem(title: "Discard Recording", action: #selector(discard), keyEquivalent: "")
@@ -56,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         portraitItem.keyEquivalentModifierMask = [.option, .shift]
         customItem.keyEquivalentModifierMask = [.option, .shift]
         drawItem.keyEquivalentModifierMask = [.option, .shift]
-        for it in [recordItem, portraitItem, customItem, drawItem, discardItem] {
+        for it in [recordItem, portraitItem, customItem, creatorItem, drawItem, discardItem] {
             it.target = self
             menu.addItem(it)
         }
@@ -82,7 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.protectedFolder = { [weak self] in self?.hostedShare.protectedFolder }
         session.onIdle = { [weak self] in self?.hostedShare.restoreAfterRecording() }
         session.onActiveChanged = { [weak self] active in self?.recordingChanged(active) }
-        session.onRecordingSaved = { [weak self] folder in self?.library.recordingSaved(folder) }
+        session.onRecordingSaved = { [weak self] folder, creator in
+            self?.library.recordingSaved(folder, creator: creator)
+        }
         session.onPermissionRequired = { [weak self] in
             self?.onboarding.show(reason: .missingScreenRecording)
         }
@@ -175,12 +178,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recordItem.isEnabled = session.isActive || !busy
         portraitItem.isHidden = busy
         customItem.isHidden = busy
+        creatorItem.isHidden = busy
         drawItem.isHidden = !session.canDraw
         drawItem.isEnabled = session.canDraw
         drawItem.state = session.isDrawModeLocked ? .on : .off
         discardItem.isHidden = !session.canDraw
         transcriptItem.isEnabled = !busy && lastTranscript() != nil
         shareItem.isEnabled = !busy && latestRecording() != nil
+        let creator = session.store.recordings().first.flatMap { session.store.info(at: $0)?.creatorLayout }
+        shareItem.title = creator == nil ? "Copy Share Link…" : "Open Creator Video…"
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
@@ -201,10 +207,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func lastTranscript() -> String? {
-        guard let folder = session.store.recordings().first,
-              let text = session.store.info(at: folder)?.transcript,
-              !text.isEmpty else { return nil }
-        return text
+        guard let folder = session.store.recordings().first, let info = session.store.info(at: folder) else { return nil }
+        let text = session.store.libraryDetails(at: folder).creator?.cues.map(\.text).joined(separator: " ") ?? info.transcript
+        return text.isEmpty ? nil : text
     }
 
     private func latestRecording() -> (file: URL, createdAt: Date)? {
@@ -215,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (file, recording.createdAt)
     }
 
+    @objc private func recordCreator() { session.prepareCreator() }
     @objc private func toggleDesktopRecording() { session.toggle(format: .wide) }
     @objc private func togglePortraitRecording() { session.toggle(format: .portrait) }
     @objc private func toggleCustomRecording() { session.toggle(format: .custom) }
@@ -229,7 +235,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func shareLastRecording() {
         guard !session.isBusy, let recording = latestRecording() else { return }
-        hostedShare.show(video: recording.file, createdAt: recording.createdAt)
+        let folder = recording.file.deletingLastPathComponent()
+        if session.store.info(at: folder)?.creatorLayout != nil {
+            library.recordingSaved(folder, creator: true)
+        } else {
+            hostedShare.show(video: recording.file, createdAt: recording.createdAt)
+        }
     }
 
     @objc private func checkUpdates() {

@@ -12,6 +12,7 @@ struct FinishedRecording: Sendable {
     var contactSheetJPEG: Data?
     var durationSeconds: Double
     var transcript: String
+    var cues: [CaptionCue]
 }
 
 /// Screen + drawing + microphone recorder built on ScreenCaptureKit and AVAssetWriter. While recording it keeps
@@ -27,6 +28,8 @@ final class ScreenRecorder {
     private let audio = LiveTranscriber()
     private let captions = LiveCaptions()
     private var transcript = TranscriptAccumulator()
+    private var timeline = CaptionTimeline()
+    private var videoStart: TimeInterval = 0
     private var recordedAudioTrack = false
 
     var onCaptionError: ((String) -> Void)?
@@ -36,6 +39,7 @@ final class ScreenRecorder {
     func start(
         outputURL url: URL,
         showCaptions: Bool,
+        creator: Bool,
         format: CaptureFormat,
         displayID: CGDirectDisplayID?,
         displayFrame: CGRect,
@@ -47,7 +51,14 @@ final class ScreenRecorder {
         isStarting = true
         defer { isStarting = false }
 
+        timeline = CaptionTimeline()
+        audio.onWords = nil
         let micAuthorized = await Permissions.request(.audio)
+        var captionWindowID: CGWindowID?
+        if micAuthorized, showCaptions {
+            captions.prepare(captureFrame: captureFrame, format: format)
+            if creator { captionWindowID = captions.registerPreview() }
+        }
         guard let displayID,
               let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
               let display = content.displays.first(where: { $0.displayID == displayID }),
@@ -56,19 +67,24 @@ final class ScreenRecorder {
               }),
               screen.frame == displayFrame,
               let sourceRect = VideoGeometry.sourceRect(displayFrame: displayFrame, captureFrame: captureFrame) else {
+            captions.close()
             Log.write("recorder: selected display unavailable or changed before capture")
             return false
         }
 
         // Start captions before the stream so the first words are not lost or late.
         if micAuthorized {
-            startTranscription(captureFrame: captureFrame, format: format, showCaptions: showCaptions)
+            // If the preview cannot be excluded, keep it hidden rather than baking in uneditable text.
+            if creator, !content.windows.contains(where: { $0.windowID == captionWindowID }) {
+                captions.close()
+            }
+            startTranscription(creator: creator)
         }
 
         let dockLayer = Int(CGWindowLevelForKey(.dockWindow))
         let excludeDock = format != .custom
         let excludedWindows = content.windows.filter {
-            excludedWindowIDs.contains($0.windowID)
+            excludedWindowIDs.contains($0.windowID) || $0.windowID == captionWindowID
                 || (excludeDock && $0.owningApplication?.bundleIdentifier == "com.apple.dock" && $0.windowLayer == dockLayer)
         }
         let filter = SCContentFilter(display: display, excludingWindows: excludedWindows)
@@ -77,7 +93,8 @@ final class ScreenRecorder {
         let size = VideoGeometry.size(points: sourceRect.size, scale: backingScale, format: format)
 
         for attempt in CaptureAttempt.plan(micAuthorized: micAuthorized) {
-            if await startStream(attempt, url: url, filter: filter, sourceRect: sourceRect, size: size) {
+            if await startStream(attempt, url: url, filter: filter, sourceRect: sourceRect, size: size, creator: creator) {
+                videoStart = ProcessInfo.processInfo.systemUptime
                 startedAt = Date()
                 outputURL = url
                 recordedAudioTrack = attempt.recordsMic
@@ -93,7 +110,7 @@ final class ScreenRecorder {
     /// One attempt at starting the screen stream. A half-started stream can keep the microphone open in
     /// replayd, so a failed attempt always stops it.
     private func startStream(
-        _ attempt: CaptureAttempt, url: URL, filter: SCContentFilter, sourceRect: CGRect, size: (width: Int, height: Int)
+        _ attempt: CaptureAttempt, url: URL, filter: SCContentFilter, sourceRect: CGRect, size: (width: Int, height: Int), creator: Bool
     ) async -> Bool {
         try? FileManager.default.removeItem(at: url)
         let cfg = SCStreamConfiguration()
@@ -108,7 +125,7 @@ final class ScreenRecorder {
 
         var pending: SCStream?
         do {
-            let col = try StreamFrameCollector(outputURL: url, width: size.width, height: size.height, recordAudio: attempt.recordsMic)
+            let col = try StreamFrameCollector(outputURL: url, width: size.width, height: size.height, recordAudio: attempt.recordsMic, creator: creator)
             col.onStreamError = { [weak self, weak col] error in
                 Task { @MainActor in
                     guard let self, let col, self.collector === col else { return }
@@ -144,9 +161,13 @@ final class ScreenRecorder {
         captions.close()
     }
 
-    private func startTranscription(captureFrame: CGRect, format: CaptureFormat, showCaptions: Bool) {
+    private func startTranscription(creator: Bool) {
         transcript = TranscriptAccumulator()
-        if showCaptions { captions.prepare(captureFrame: captureFrame, format: format) }
+        if creator {
+            audio.onWords = { [weak self] words, final in
+                self?.timeline.receive(words, isFinal: final)
+            }
+        }
         audio.onTranscript = { [weak self] line in
             guard let self else { return }
             self.transcript.final(line)
@@ -199,8 +220,12 @@ final class ScreenRecorder {
         }
 
         // If live transcription missed a short clip, transcribe the finished file's audio track.
+        var offset = (audio.audioStart ?? videoStart) - videoStart
         if text.isEmpty && hadAudio {
-            text = await LiveTranscriber.transcribeMediaFile(url, timeoutSeconds: 3.0)
+            offset = 0
+            text = await LiveTranscriber.transcribeMediaFile(url, timeoutSeconds: 3.0) { [weak self] words in
+                self?.timeline.receive(words, isFinal: true)
+            }
         }
 
         let frames = result.keyframes
@@ -215,7 +240,25 @@ final class ScreenRecorder {
         }
 
         Log.write("recorder: finished \(String(format: "%.1fs", duration)) \(frames.count) keyframes transcript=\(text.count)c -> \(url.lastPathComponent)")
-        return FinishedRecording(videoURL: url, contactSheetJPEG: sheetJPEG, durationSeconds: duration, transcript: text)
+        let mediaDuration: Double?
+        if audio.onWords != nil {
+            mediaDuration = try? await AVURLAsset(url: url).load(.duration).seconds
+        } else {
+            mediaDuration = nil
+        }
+        let length = mediaDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? duration
+        var cues = timeline.phrases(offset: offset, duration: length)
+        if audio.onWords != nil, cues.isEmpty, !text.isEmpty {
+            // File recovery may only provide plain text. Seed editable phrases across the clip.
+            let words = text.split(whereSeparator: \.isWhitespace)
+            let interval = length / Double(max(1, words.count))
+            var fallback = CaptionTimeline()
+            fallback.receive(words.enumerated().map { index, word in
+                CaptionCue(start: Double(index) * interval, end: Double(index + 1) * interval, text: String(word))
+            }, isFinal: true)
+            cues = fallback.phrases(offset: 0, duration: length)
+        }
+        return FinishedRecording(videoURL: url, contactSheetJPEG: sheetJPEG, durationSeconds: length, transcript: text, cues: cues)
     }
 
     func discard() {
@@ -263,7 +306,7 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
     /// Called on the sample queue when ScreenCaptureKit stops the stream with an error.
     var onStreamError: (@Sendable (Error) -> Void)?
 
-    init(outputURL: URL, width: Int, height: Int, recordAudio: Bool) throws {
+    init(outputURL: URL, width: Int, height: Int, recordAudio: Bool, creator: Bool) throws {
         self.writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
         self.writer.shouldOptimizeForNetworkUse = true
         let videoSettings: [String: Any] = [
@@ -271,7 +314,7 @@ private final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDele
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 1_500_000,
+                AVVideoAverageBitRateKey: creator ? 6_000_000 : 1_500_000,
                 AVVideoMaxKeyFrameIntervalKey: 120,
                 AVVideoExpectedSourceFrameRateKey: 30,
                 AVVideoAllowFrameReorderingKey: true,

@@ -16,7 +16,7 @@ final class RecordingSession {
     var onIdle: (() -> Void)?
     var onActiveChanged: ((Bool) -> Void)?
     var onPermissionRequired: (() -> Void)?
-    var onRecordingSaved: ((URL) -> Void)?
+    var onRecordingSaved: ((URL, Bool) -> Void)?
     let store = RecordingStore()
 
     var isActive: Bool { preview != nil || lifecycle.isActive }
@@ -36,6 +36,7 @@ final class RecordingSession {
         var folder: URL
         var startedAt: Date
         var format: CaptureFormat
+        let creatorLayout: CreatorLayout?
         var source: (app: String, bundleID: String, title: String)?
         var result: FinishedRecording?
     }
@@ -50,9 +51,11 @@ final class RecordingSession {
         let displayFrame: CGRect
         let captureFrame: CGRect
         let format: CaptureFormat
+        let creatorLayout: CreatorLayout?
         var previewWindowIDs: Set<CGWindowID>
     }
     private var takes: [UUID: Take] = [:]
+    private var lastWasCreator = false
     private var lastSavedDuration: Double = 0
     private var lastSavedBytes: Int64 = 0
     private var lastCustomFrame: CGRect?
@@ -142,7 +145,12 @@ final class RecordingSession {
         return true
     }
 
-    private func showPreview(format: CaptureFormat) {
+    func prepareCreator() {
+        guard !isBusy else { return }
+        showPreview(format: .portrait, creator: true)
+    }
+
+    private func showPreview(format: CaptureFormat, creator: Bool = false) {
         guard CGPreflightScreenCaptureAccess() else {
             onPermissionRequired?()
             return
@@ -158,10 +166,12 @@ final class RecordingSession {
             screen: screen,
             format: format,
             initialCustomFrame: lastCustomFrame,
+            creator: creator,
             onStartNow: { [weak self] in self?.commitPreview() },
             onCancel: { [weak self] in self?.cancelPreparation() },
             onFormatChanged: { [weak self] newFormat in
                 guard let self else { return }
+                if creator { return }
                 if newFormat == .custom {
                     self.pauseCountdown()
                     self.preview?.showCustomHint()
@@ -183,6 +193,7 @@ final class RecordingSession {
         self.preview = preview
         preview.show()
         onActiveChanged?(true)
+        if creator { return }
         if format == .custom {
             preview.showCustomHint()
         } else {
@@ -199,7 +210,7 @@ final class RecordingSession {
     private func restartCountdown() {
         countdown?.cancel()
         countdown = nil
-        guard let preview else { return }
+        guard let preview, preview.creatorLayout == nil else { return }
         countdown = Task { [weak self] in
             let clock = ContinuousClock()
             let start = clock.now
@@ -232,6 +243,7 @@ final class RecordingSession {
             displayFrame: display.displayFrame,
             captureFrame: preview.currentCaptureFrame,
             format: preview.currentFormat,
+            creatorLayout: preview.creatorLayout,
             previewWindowIDs: preview.windowIDs
         )
         if preview.currentFormat == .custom {
@@ -314,6 +326,7 @@ final class RecordingSession {
             case .startFailed: showToast("Could not start screen recording — check Screen Recording permission")
             case .streamEnded: showToast("Screen sharing stopped — saving the recording")
             case .saved:
+                if lastWasCreator { return }
                 let secs = max(1, Int(lastSavedDuration.rounded()))
                 let time = String(format: "%d:%02d", secs / 60, secs % 60)
                 let mb = Double(lastSavedBytes) / 1_000_000
@@ -335,7 +348,8 @@ final class RecordingSession {
         }
         let screen = selection.screen
         let captureFrame = selection.captureFrame
-        takes[id] = Take(folder: folder, startedAt: now, format: selection.format)
+        let layout = selection.creatorLayout
+        takes[id] = Take(folder: folder, startedAt: now, format: selection.format, creatorLayout: layout)
         showRecordingUI(on: screen, canvasFrame: captureFrame)
 
         // Exclude the setup and controls. The drawing, spotlight, captions, and webcam are recorded.
@@ -352,14 +366,25 @@ final class RecordingSession {
 
         Task { [weak self] in
             guard let self else { return }
-            // Camera, captions and screen capture start together rather than one after another.
-            async let cameraShown: Bool = cfg.camera
+            // Creator takes start with a clean caption layer. Confirm the requested camera before recording.
+            if let layout, layout.usesCamera {
+                let shown = await self.camera.show(in: captureFrame, format: selection.format, showCaptions: true,
+                    creatorLayout: layout, level: cameraLevel, backdrop: cfg.blackBackground,
+                    studioLight: cfg.studioLight, logoPath: cfg.logoPath)
+                guard shown, self.lifecycle.phase == .starting(id) else {
+                    self.send(.captureFailed(id))
+                    if !shown { self.showToast("Camera unavailable — allow Camera access or select Screen") }
+                    return
+                }
+            }
+            async let cameraShown: Bool = layout == nil && cfg.camera
                 ? self.camera.show(in: captureFrame, format: selection.format, showCaptions: cfg.liveCaptions,
                                    level: cameraLevel, backdrop: cfg.blackBackground, studioLight: cfg.studioLight, logoPath: cfg.logoPath)
                 : true
             let started = await self.recorder.start(
                 outputURL: videoURL,
                 showCaptions: cfg.liveCaptions,
+                creator: layout != nil,
                 format: selection.format,
                 displayID: selection.displayID,
                 displayFrame: selection.displayFrame,
@@ -382,7 +407,7 @@ final class RecordingSession {
     private func writeOutputs(_ id: UUID) {
         guard let take = takes.removeValue(forKey: id), let recorded = take.result else { return }
         let source = take.source ?? ("Screen", "", "")
-        let info = RecordingInfo(
+        var info = RecordingInfo(
             createdAt: take.startedAt,
             durationSeconds: recorded.durationSeconds,
             sourceApp: source.app,
@@ -391,14 +416,21 @@ final class RecordingSession {
             transcript: recorded.transcript,
             captureFormat: take.format
         )
+        lastWasCreator = take.creatorLayout != nil
+        if let layout = take.creatorLayout {
+            info.creatorLayout = layout
+            info.originalCaptions = recorded.cues
+        }
         do {
             try store.finish(folder: take.folder, info: info, contactSheetJPEG: recorded.contactSheetJPEG)
             store.prune(protecting: protectedFolder?())
-            onRecordingSaved?(take.folder)
+            onRecordingSaved?(take.folder, lastWasCreator)
         } catch {
             Log.write("session: could not write recording files: \(error)")
+            if lastWasCreator { showToast("Couldn’t save captions. Open the Recordings folder for the MP4.") }
         }
 
+        guard !lastWasCreator else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([recorded.videoURL as NSURL])

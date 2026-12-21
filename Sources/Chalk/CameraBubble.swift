@@ -17,39 +17,48 @@ final class CameraBubble: NSObject, NSWindowDelegate {
 
     func show(
         in captureFrame: CGRect, format: CaptureFormat, showCaptions: Bool,
-        level: NSWindow.Level, backdrop: Bool, studioLight: Bool, logoPath: String?
+        creatorLayout: CreatorLayout? = nil, level: NSWindow.Level, backdrop: Bool, studioLight: Bool, logoPath: String?
     ) async -> Bool {
         guard panel == nil else { return true }
         guard await Permissions.request(.video), let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device) else { return false }
 
         let session = AVCaptureSession()
-        session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
+        if creatorLayout == .split, session.canSetSessionPreset(.hd1280x720) {
+            session.sessionPreset = .hd1280x720
+        } else {
+            session.sessionPreset = session.canSetSessionPreset(.vga640x480) ? .vga640x480 : .medium
+        }
         guard session.canAddInput(input) else { return false }
         session.addInput(input)
 
         let layout = CaptureOverlayLayout(frame: captureFrame, format: format)
-        let rect = layout.cameraFrame(avoidingCaptions: showCaptions)
+        let split = creatorLayout == .split
+        let diameter = layout.cameraFrame(avoidingCaptions: false).width
+        let origin = creatorLayout == .bubble ? CreatorLayout.bubbleOrigin(in: captureFrame, diameter: diameter) : nil
+        let rect = split ? CreatorLayout.cameraRegion(in: captureFrame)
+            : layout.cameraFrame(avoidingCaptions: showCaptions, origin: origin)
         let win = BubblePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.level = level
         win.isOpaque = false
         win.backgroundColor = .clear
-        win.hasShadow = true
+        win.hasShadow = !split
+        win.ignoresMouseEvents = split
         win.isMovableByWindowBackground = true
         win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
         let view = BubbleView(frame: NSRect(origin: .zero, size: rect.size))
         view.wantsLayer = true
         let layer = view.layer!
-        layer.cornerRadius = rect.width / 2
+        layer.cornerRadius = split ? 0 : rect.width / 2
         layer.masksToBounds = true
-        layer.borderWidth = min(3, rect.width * 0.022)
+        layer.borderWidth = split ? 0 : min(3, rect.width * 0.022)
         layer.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
         layer.backgroundColor = NSColor.black.cgColor
 
         let videoLayer = CALayer()
         videoLayer.frame = view.bounds
-        videoLayer.contentsGravity = .resizeAspect
+        videoLayer.contentsGravity = .resizeAspectFill
         layer.addSublayer(videoLayer)
 
         let output = AVCaptureVideoDataOutput()
@@ -57,12 +66,12 @@ final class CameraBubble: NSObject, NSWindowDelegate {
         output.alwaysDiscardsLateVideoFrames = true
         guard session.canAddOutput(output) else { return false }
         session.addOutput(output)
-        let renderer = CameraFrameRenderer(layer: videoLayer, backdrop: backdrop, studioLight: studioLight, logo: logoPath.flatMap(Self.loadLogo))
+        let renderer = CameraFrameRenderer(layer: videoLayer, split: split, backdrop: backdrop, studioLight: studioLight, logo: logoPath.flatMap(Self.loadLogo))
         output.setSampleBufferDelegate(renderer, queue: renderer.queue)
 
         win.contentView = view
         panel = win
-        placement = (layout, showCaptions)
+        placement = split ? nil : (layout, showCaptions)
         win.delegate = self
         win.orderFrontRegardless()
         self.session = session
@@ -117,6 +126,7 @@ final class CameraBubble: NSObject, NSWindowDelegate {
 private final class CameraFrameRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "chalk.camera.frames", qos: .userInitiated)
     private weak var layer: CALayer?
+    private let split: Bool
     private let backdrop: Bool
     private let studioLight: Bool
     private let context = CIContext(options: [.cacheIntermediates: false])
@@ -129,8 +139,9 @@ private final class CameraFrameRenderer: NSObject, AVCaptureVideoDataOutputSampl
         return r
     }()
 
-    init(layer: CALayer, backdrop: Bool, studioLight: Bool, logo: CGImage?) {
+    init(layer: CALayer, split: Bool, backdrop: Bool, studioLight: Bool, logo: CGImage?) {
         self.layer = layer
+        self.split = split
         self.backdrop = backdrop
         self.studioLight = studioLight
         self.logoSource = logo
@@ -147,16 +158,16 @@ private final class CameraFrameRenderer: NSObject, AVCaptureVideoDataOutputSampl
         // Mirror, then crop the centre square so the circle shows exactly what is composed here.
         image = image.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -full.width, y: 0))
         let side = min(full.width, full.height)
-        let square = CGRect(x: (full.width - side) / 2, y: (full.height - side) / 2, width: side, height: side)
-        image = image.cropped(to: square)
+        let crop = split ? full : CGRect(x: (full.width - side) / 2, y: (full.height - side) / 2, width: side, height: side)
+        image = image.cropped(to: crop)
 
         if let mark = logoImage(side: side) {
-            let x = square.midX - mark.extent.width / 2
-            let y = square.maxY - side * 0.11 - mark.extent.height
+            let x = crop.midX - mark.extent.width / 2
+            let y = crop.maxY - side * 0.11 - mark.extent.height
             image = mark.transformed(by: CGAffineTransform(translationX: x, y: y)).composited(over: image)
         }
 
-        guard let cg = context.createCGImage(image, from: square) else { return }
+        guard let cg = context.createCGImage(image, from: crop) else { return }
         DispatchQueue.main.async { [weak layer] in
             CATransaction.begin()
             CATransaction.setDisableActions(true)

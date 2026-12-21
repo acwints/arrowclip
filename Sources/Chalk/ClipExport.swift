@@ -1,5 +1,6 @@
 import AVFoundation
 import Darwin
+import ChalkCore
 import Foundation
 
 enum ClipExport {
@@ -17,7 +18,7 @@ enum ClipExport {
     }
 
     /// Export into a sibling folder so a failed export leaves any existing destination intact.
-    static func export(source: URL, to destination: URL, trim: ClosedRange<Double>?) async throws {
+    static func export(source: URL, to destination: URL, trim: ClosedRange<Double>?, creator: CreatorEdit? = nil) async throws {
         let original = try identity(of: source)
         guard let original else { throw CocoaError(.fileNoSuchFile) }
         let previousDestination = try identity(of: destination)
@@ -31,10 +32,12 @@ enum ClipExport {
         defer { try? fm.removeItem(at: staging) }
         let output = staging.appendingPathComponent("clip.mp4")
 
-        if let trim {
+        if trim != nil || creator?.needsRender == true {
             let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
             let duration = try await asset.load(.duration)
-            guard duration.isNumeric, trim.lowerBound.isFinite, trim.upperBound.isFinite,
+            guard duration.isNumeric, duration.seconds > 0 else { throw Failure.unavailable }
+            let trim = trim ?? 0...duration.seconds
+            guard trim.lowerBound.isFinite, trim.upperBound.isFinite,
                   trim.lowerBound >= 0, trim.upperBound <= duration.seconds,
                   trim.lowerBound < trim.upperBound else { throw Failure.invalidTrim }
             let timescale = max(600, duration.timescale)
@@ -43,6 +46,7 @@ enum ClipExport {
             guard start < end else { throw Failure.invalidTrim }
             guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality),
                   session.supportedFileTypes.contains(.mp4) else { throw Failure.unavailable }
+            session.videoComposition = try await CreatorComposition.make(asset: asset, edit: creator)
             session.timeRange = CMTimeRange(start: start, end: end)
             session.shouldOptimizeForNetworkUse = true
             try await session.export(to: output, as: .mp4)

@@ -1,9 +1,45 @@
 @testable import Arrowclip
 import AVFoundation
+import ChalkCore
 import ImageIO
 import XCTest
 
 final class ClipExportTests: XCTestCase {
+    func testCreatorRendersCaptionAtSourceTimeAfterTrimAndPreservesAudio() async throws {
+        let folder = try makeTemporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let source = folder.appendingPathComponent("original.mp4")
+        let output = folder.appendingPathComponent("creator.mp4")
+        try await writePortraitMovie(to: source)
+        let original = try Data(contentsOf: source)
+        var edit = CreatorEdit(layout: .framed, cues: [CaptionCue(start: 0.8, end: 1.3, text: "Test clip")])
+        edit.style = .highlight
+        edit.background = .ocean
+        try await ClipExport.export(source: source, to: output, trim: 0.6...1.8, creator: edit)
+        let asset = AVURLAsset(url: output)
+        let audio = try await asset.loadTracks(withMediaType: .audio)
+        XCTAssertEqual(audio.count, 1)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        func pixels(_ time: Double) async throws -> [UInt8] {
+            let image = try await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image
+            XCTAssertEqual(image.width, 64)
+            XCTAssertEqual(image.height, 96)
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 64, height: 96, bitsPerComponent: 8, bytesPerRow: 256,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 96))
+            return Array(UnsafeBufferPointer(start: ctx.data?.assumingMemoryBound(to: UInt8.self), count: 64 * 96 * 4))
+        }
+        let visible = try await pixels(0.4)
+        let hidden = try await pixels(1.0)
+        XCTAssertGreaterThan(stride(from: 0, to: visible.count, by: 4).map { visible[$0] }.max() ?? 0, 160)
+        XCTAssertLessThan(stride(from: 0, to: hidden.count, by: 4).map { hidden[$0] }.max() ?? 0, 110)
+        XCTAssertGreaterThan(hidden[1], 50, "Framed background should be visible at the top left")
+        XCTAssertEqual(try Data(contentsOf: source), original)
+    }
+
     func testTrimExportsMP4WithAudioAndPortraitOrientation() async throws {
         let folder = try makeTemporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -26,7 +26,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
             window.title = "Arrowclip Library"
-            window.contentMinSize = NSSize(width: 720, height: 470)
+            window.contentMinSize = NSSize(width: 860, height: 470)
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentView = NSHostingView(rootView: LibraryView(model: model))
@@ -43,7 +43,20 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func recordingSaved(_ folder: URL) { model?.refresh(selecting: folder) }
+    func recordingSaved(_ folder: URL, creator: Bool) {
+        if creator { show() }
+        model?.refresh(selecting: folder)
+        if creator, model?.selected?.id.path == folder.path { model?.beginEditing() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let model, let draft = model.draft, draft != model.selected?.creator else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Discard unsaved caption and layout edits?"
+        alert.addButton(withTitle: "Keep Editing")
+        alert.addButton(withTitle: "Discard")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
 
     func pausePlayback() { model?.player.pause() }
 
@@ -61,6 +74,10 @@ private struct LibraryClip: Identifiable {
     let info: RecordingInfo
     var details: RecordingLibraryDetails
 
+    var original: CreatorEdit? {
+        info.creatorLayout.map { CreatorEdit(layout: $0, cues: info.originalCaptions ?? []) }
+    }
+    var creator: CreatorEdit? { details.creator ?? original }
     var video: URL { id.appendingPathComponent(RecordingStore.videoName) }
     var thumbnail: URL { id.appendingPathComponent(RecordingStore.contactSheetName) }
     var title: String {
@@ -80,6 +97,8 @@ private final class LibraryModel: ObservableObject {
     @Published private(set) var work: String?
     @Published private(set) var copied = false
     @Published var error: String?
+    @Published var draft: CreatorEdit?
+    private var previewTask: Task<Void, Never>?
 
     let player = AVPlayer()
     let playerView = AVPlayerView()
@@ -104,7 +123,7 @@ private final class LibraryModel: ObservableObject {
 
     var selected: LibraryClip? { clips.first { $0.id == selection } }
     var hasTrim: Bool { selected.map { trim(for: $0.details) != nil } ?? false }
-    var isBusy: Bool { work != nil || isTrimming }
+    var isBusy: Bool { work != nil || isTrimming || draft != nil }
 
     func refresh(selecting folder: URL? = nil) {
         clips = store.recordings().compactMap { folder in
@@ -121,6 +140,8 @@ private final class LibraryModel: ObservableObject {
 
     private func loadSelection() {
         load?.cancel()
+        previewTask?.cancel()
+        draft = nil
         copiedReset?.cancel()
         copied = false
         player.pause()
@@ -135,17 +156,75 @@ private final class LibraryModel: ObservableObject {
                 try Task.checkCancellation()
                 guard let self else { return }
                 guard playable, length.seconds.isFinite, length.seconds > 0 else {
+                    self.draft = nil
                     self.error = "This recording can’t be played."
                     return
                 }
-                self.duration = length.seconds
                 let item = AVPlayerItem(asset: asset)
+                item.videoComposition = try await CreatorComposition.make(asset: asset, edit: clip.creator)
+                try Task.checkCancellation()
+                self.duration = length.seconds
                 self.player.replaceCurrentItem(with: item)
                 self.applyTrim(to: item)
             } catch {
                 guard !Task.isCancelled else { return }
+                self?.draft = nil
                 self?.error = "Couldn’t open the recording."
             }
+        }
+    }
+
+    func beginEditing() {
+        guard !isBusy, let edit = selected?.creator else { return }
+        player.pause()
+        draft = edit
+    }
+
+    func preview(_ edit: CreatorEdit) {
+        previewTask?.cancel()
+        guard let item = player.currentItem else { return }
+        previewTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(120))
+                let composition = try await CreatorComposition.make(asset: item.asset, edit: edit)
+                try Task.checkCancellation()
+                guard let self, self.player.currentItem === item else { return }
+                item.videoComposition = composition
+                if self.player.rate == 0, item.currentTime().isNumeric {
+                    _ = await self.player.seek(to: item.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+            } catch {
+                if !Task.isCancelled { self?.error = "Couldn’t preview this layout." }
+            }
+        }
+    }
+
+    func finishEditing(saveChanges: Bool) {
+        guard var clip = selected, let draft else { return }
+        if saveChanges {
+            guard let duration, draft.isValid(duration: duration) else { return }
+            clip.details.creator = draft == clip.original ? nil : draft
+            guard save(clip) else { return }
+        }
+        self.draft = nil
+        if let edit = clip.creator { preview(edit) }
+    }
+
+    func exportCaptions(webVTT: Bool) {
+        guard let clip = selected, let edit = clip.creator, let window else { return }
+        let text = edit.subtitles(trim: trim(for: clip.details), webVTT: webVTT)
+        guard !text.isEmpty, text != "WEBVTT\n\n" else {
+            error = "No captions in the selected range."
+            return
+        }
+        let panel = NSSavePanel()
+        let ext = webVTT ? "vtt" : "srt"
+        panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
+        panel.nameFieldStringValue = "Captions." + ext
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do { try Data(text.utf8).write(to: url, options: .atomic) }
+            catch { self?.error = error.localizedDescription }
         }
     }
 
@@ -217,13 +296,16 @@ private final class LibraryModel: ObservableObject {
         seconds.isFinite ? min(duration, max(0, seconds)) : fallback
     }
 
-    private func save(_ clip: LibraryClip) {
-        guard let index = clips.firstIndex(where: { $0.id == clip.id }) else { return }
+    @discardableResult
+    private func save(_ clip: LibraryClip) -> Bool {
+        guard let index = clips.firstIndex(where: { $0.id == clip.id }) else { return false }
         do {
             try store.saveLibraryDetails(clip.details, at: clip.id)
             clips[index] = clip
+            return true
         } catch {
             self.error = "Couldn’t save changes to this recording."
+            return false
         }
     }
 
@@ -240,7 +322,7 @@ private final class LibraryModel: ObservableObject {
             Task {
                 defer { self.work = nil }
                 do {
-                    try await ClipExport.export(source: clip.video, to: destination, trim: range)
+                    try await ClipExport.export(source: clip.video, to: destination, trim: range, creator: clip.creator)
                 } catch {
                     self.error = error.localizedDescription
                 }
@@ -250,19 +332,20 @@ private final class LibraryModel: ObservableObject {
 
     func copySelection() {
         guard let clip = selected, duration != nil, !isBusy else { return }
-        guard let range = trim(for: clip.details) else {
+        let range = trim(for: clip.details)
+        if range == nil, clip.creator?.needsRender != true {
             placeOnClipboard(clip.video)
             return
         }
 
-        work = "Preparing Trimmed Clip…"
+        work = "Preparing Video…"
         Task {
             defer { work = nil }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("arrowclip-copy-\(UUID().uuidString)", isDirectory: true)
             let output = directory.appendingPathComponent(RecordingStore.videoName)
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-                try await ClipExport.export(source: clip.video, to: output, trim: range)
+                try await ClipExport.export(source: clip.video, to: output, trim: range, creator: clip.creator)
                 if let previous = copiedTempDirectory { try? FileManager.default.removeItem(at: previous) }
                 copiedTempDirectory = directory
                 placeOnClipboard(output)
@@ -289,7 +372,8 @@ private final class LibraryModel: ObservableObject {
     func shareSelection() {
         guard let clip = selected, duration != nil, !isBusy else { return }
         player.pause()
-        guard let range = trim(for: clip.details) else {
+        let range = trim(for: clip.details)
+        if range == nil, clip.creator?.needsRender != true {
             do {
                 try share(clip.video, clip.info.createdAt, clip.details.title, nil)
             } catch {
@@ -298,7 +382,7 @@ private final class LibraryModel: ObservableObject {
             return
         }
 
-        work = "Preparing Trimmed Clip…"
+        work = "Preparing Video…"
         Task {
             defer { work = nil }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -307,7 +391,7 @@ private final class LibraryModel: ObservableObject {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
                 var handedOff = false
                 defer { if !handedOff { try? FileManager.default.removeItem(at: directory) } }
-                try await ClipExport.export(source: clip.video, to: output, trim: range)
+                try await ClipExport.export(source: clip.video, to: output, trim: range, creator: clip.creator)
                 guard window != nil else { return }
                 try share(output, clip.info.createdAt, clip.details.title, directory)
                 handedOff = true
@@ -331,7 +415,13 @@ private struct LibraryView: View {
 
     var body: some View {
         HSplitView {
-            sidebar.frame(minWidth: 220, idealWidth: 272, maxWidth: 360)
+            if let draft = Binding($model.draft), let duration = model.duration, let original = model.selected?.original {
+                CreatorInspector(edit: draft, original: original, duration: duration, player: model.player,
+                                 preview: model.preview, finish: model.finishEditing)
+                    .frame(minWidth: 330, idealWidth: 350, maxWidth: 460)
+            } else {
+                sidebar.frame(minWidth: 220, idealWidth: 272, maxWidth: 360)
+            }
             if let clip = model.selected {
                 editor(clip).frame(minWidth: 470, maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -406,6 +496,19 @@ private struct LibraryView: View {
             HStack(spacing: 8) {
                 Text(clip.title).font(.title3.weight(.semibold)).lineLimit(1).help(clip.title)
                 Spacer(minLength: 8)
+                if clip.creator != nil, model.draft == nil {
+                    Button("Captions", systemImage: "captions.bubble", action: model.beginEditing)
+                        .help("Edit captions and background")
+                        .disabled(model.duration == nil)
+                    Menu {
+                        Button("Export SRT…") { model.exportCaptions(webVTT: false) }
+                        Button("Export WebVTT…") { model.exportCaptions(webVTT: true) }
+                    } label: {
+                        Label("Export Captions", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                    }
+                    .fixedSize()
+                    .disabled(model.duration == nil || clip.creator?.cues.isEmpty == true)
+                }
                 Button(clip.details.isKept ? "Unkeep" : "Keep", systemImage: clip.details.isKept ? "pin.slash" : "pin") {
                     model.toggleKeep()
                 }
@@ -422,22 +525,25 @@ private struct LibraryView: View {
                 .background(.black)
                 .clipShape(.rect(cornerRadius: 9))
 
-            HStack(spacing: 8) {
-                Button("Trim…", systemImage: "scissors", action: model.beginTrim)
-                if model.hasTrim { Button("Reset Trim", action: model.resetTrim) }
-                Spacer(minLength: 6)
-                if let work = model.work {
-                    ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text(work).foregroundStyle(.secondary).lineLimit(1)
+            if let work = model.work {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(work)
                 }
-                Button(model.copied ? "Copied" : "Copy File", systemImage: model.copied ? "checkmark" : "doc.on.doc", action: model.copySelection)
-                    .help("Copy local MP4 file to clipboard")
-                Button("Export MP4…", action: model.export)
-                Button("Share Link…", systemImage: "link", action: model.shareSelection)
-                    .buttonStyle(.borderedProminent)
-                    .help("Upload to Arrowclip and copy a viewing link")
+            } else if model.draft == nil {
+                HStack(spacing: 8) {
+                    Button("Trim…", systemImage: "scissors", action: model.beginTrim)
+                    if model.hasTrim { Button("Reset Trim", action: model.resetTrim) }
+                    Spacer(minLength: 6)
+                    Button(model.copied ? "Copied" : "Copy File", systemImage: model.copied ? "checkmark" : "doc.on.doc", action: model.copySelection)
+                        .help("Copy local MP4 file to clipboard")
+                    Button("Export MP4…", action: model.export)
+                    Button("Share Link…", systemImage: "link", action: model.shareSelection)
+                        .buttonStyle(.borderedProminent)
+                        .help("Upload to Arrowclip and copy a viewing link")
+                }
+                .disabled(model.duration == nil || model.isBusy)
             }
-            .disabled(model.duration == nil || model.isBusy)
         }
         .padding(16)
     }

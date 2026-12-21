@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import Speech
+import ChalkCore
 
 /// On-device streaming microphone transcription: macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber`, falling back
 /// to on-device `SFSpeechRecognizer` on macOS 15.
@@ -8,6 +9,8 @@ import Speech
 /// Runs completely locally on Apple Silicon with zero cloud audio cost.
 @MainActor
 final class LiveTranscriber {
+    var onWords: (([CaptionCue], Bool) -> Void)?
+    private(set) var audioStart: TimeInterval?
     var onTranscript: ((String) -> Void)?
     /// Fired for partial/in-progress phrases so short recordings never miss the last spoken words on stop.
     var onVolatileTranscript: ((String) -> Void)?
@@ -25,6 +28,7 @@ final class LiveTranscriber {
     func start() {
         guard !isRunning else { return }
         isRunning = true
+        audioStart = nil
         onStatus?(nil)
 
         runTask = Task { [weak self] in
@@ -91,6 +95,7 @@ final class LiveTranscriber {
                 group.addTask { await task.value }
                 group.addTask { try? await Task.sleep(nanoseconds: maxWaitMs * 1_000_000) }
                 _ = await group.next()
+                task.cancel()
                 group.cancelAll()
             }
             task.cancel()
@@ -164,9 +169,12 @@ final class LiveTranscriber {
             req.append(buffer)
         }
         audioEngine.prepare()
+        try Task.checkCancellation()
+        audioStart = ProcessInfo.processInfo.systemUptime
         try audioEngine.start()
         Log.write("captions: live SFSpeechRecognizer started (on-device)")
 
+        let timed = onWords != nil
         let wait = OnceSignal()
         endLegacyWait = { wait.fire() }
         defer { endLegacyWait = nil }
@@ -175,10 +183,14 @@ final class LiveTranscriber {
                 wait.onFire { cont.resume() }
                 self.legacyTask = recognizer.recognitionTask(with: req) { [weak self] result, err in
                     let text = result?.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let words = timed ? result?.bestTranscription.segments.map {
+                        CaptionCue(start: $0.timestamp, end: $0.timestamp + $0.duration, text: $0.substring)
+                    } ?? [] : []
                     let isFinal = result?.isFinal ?? false
                     let hasError = err != nil
                     Task { @MainActor [weak self] in
                         if !text.isEmpty {
+                            self?.onWords?(words, isFinal)
                             if isFinal {
                                 self?.onTranscript?(text)
                             } else {
@@ -195,7 +207,8 @@ final class LiveTranscriber {
     }
 
     /// Post-stop backup transcription directly from a recorded `.mp4` file (uses on-device `SFSpeechRecognizer`).
-    static func transcribeMediaFile(_ url: URL, timeoutSeconds: Double = 3.0) async -> String {
+    static func transcribeMediaFile(_ url: URL, timeoutSeconds: Double = 3.0,
+                                    onWords: (([CaptionCue]) -> Void)? = nil) async -> String {
         guard await requestSpeechRecognitionAccess() else { return "" }
         guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.isAvailable else {
@@ -207,14 +220,17 @@ final class LiveTranscriber {
         req.requiresOnDeviceRecognition = true
 
         let run = FileRecognition()
-        return await withCheckedContinuation { (cont: CheckedContinuation<String, Never>) in
+        let result = await withCheckedContinuation { (cont: CheckedContinuation<String, Never>) in
             run.onFinish { cont.resume(returning: $0) }
             run.task = recognizer.recognitionTask(with: req) { result, err in
                 let text = result?.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let words = result?.bestTranscription.segments.map {
+                    CaptionCue(start: $0.timestamp, end: $0.timestamp + $0.duration, text: $0.substring)
+                } ?? []
                 let isFinal = result?.isFinal ?? false
                 let hasError = err != nil
                 Task { @MainActor in
-                    if !text.isEmpty { run.best = text }
+                    if !text.isEmpty { run.best = text; run.words = words }
                     if isFinal || hasError { run.finish() }
                 }
             }
@@ -223,6 +239,8 @@ final class LiveTranscriber {
                 run.finish()
             }
         }
+        onWords?(run.words)
+        return result
     }
 
     #if compiler(>=6.2)
@@ -253,7 +271,7 @@ final class LiveTranscriber {
             locale: locale,
             transcriptionOptions: [],
             reportingOptions: [.volatileResults, .fastResults],
-            attributeOptions: []
+            attributeOptions: onWords == nil ? [] : [.audioTimeRange]
         )
 
         let status = await AssetInventory.status(forModules: [transcriber])
@@ -297,7 +315,20 @@ final class LiveTranscriber {
                 for try await result in transcriber.results {
                     let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !text.isEmpty else { continue }
+                    var words: [CaptionCue] = []
+                    for run in result.text.runs {
+                        let token = String(result.text[run.range].characters)
+                        if let time = run.audioTimeRange {
+                            words.append(CaptionCue(start: time.start.seconds, end: time.end.seconds, text: token))
+                        } else if !words.isEmpty {
+                            words[words.count - 1].text += token
+                        }
+                    }
+                    if words.isEmpty {
+                        words = [CaptionCue(start: result.range.start.seconds, end: result.range.end.seconds, text: text)]
+                    }
                     let isFinal = result.isFinal
+                    self?.onWords?(words, isFinal)
                     await MainActor.run {
                         if isFinal {
                             self?.onTranscript?(text)
@@ -319,6 +350,8 @@ final class LiveTranscriber {
         }
 
         audioEngine.prepare()
+        try Task.checkCancellation()
+        audioStart = ProcessInfo.processInfo.systemUptime
         try audioEngine.start()
         Log.write("captions: live on-device transcription started (\(locale.identifier))")
 
@@ -382,6 +415,7 @@ private final class OnceSignal: Sendable {
 @MainActor
 private final class FileRecognition {
     var best = ""
+    var words: [CaptionCue] = []
     var task: SFSpeechRecognitionTask?
     private var completion: ((String) -> Void)?
 

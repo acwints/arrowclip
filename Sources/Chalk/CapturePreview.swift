@@ -15,6 +15,9 @@ final class CapturePreview: NSObject {
     private let onAdjusted: () -> Void
     private let onDragChanged: (Bool) -> Void
     private let formats = NSSegmentedControl(labels: ["Desktop", "Portrait", "Custom"], trackingMode: .selectOne, target: nil, action: nil)
+    private let layouts = NSSegmentedControl(labels: CreatorLayout.allCases.map { $0.rawValue.capitalized },
+                                             trackingMode: .selectOne, target: nil, action: nil)
+    private(set) var creatorLayout: CreatorLayout?
     private let startNow = NSButton(title: "Start Now", target: nil, action: nil)
     private let controls = NSStackView()
     private let toolbar = NSVisualEffectView()
@@ -39,6 +42,7 @@ final class CapturePreview: NSObject {
         screen: NSScreen,
         format: CaptureFormat,
         initialCustomFrame: CGRect? = nil,
+        creator: Bool = false,
         onStartNow: @escaping () -> Void,
         onCancel: @escaping () -> Void,
         onFormatChanged: @escaping (CaptureFormat) -> Void,
@@ -51,6 +55,7 @@ final class CapturePreview: NSObject {
         screenArea = full
         usableArea = usable
         self.format = format
+        creatorLayout = creator ? .screen : nil
         self.onStartNow = onStartNow
         self.onCancel = onCancel
         self.onFormatChanged = onFormatChanged
@@ -193,7 +198,20 @@ final class CapturePreview: NSObject {
         updateFrame()
     }
 
+    @objc private func layoutChanged() {
+        guard CreatorLayout.allCases.indices.contains(layouts.selectedSegment) else { return }
+        creatorLayout = CreatorLayout.allCases[layouts.selectedSegment]
+        if creatorLayout == .split { setFormat(.portrait) }
+        updateFrame()
+        panel.makeFirstResponder(guide)
+    }
+
     private func updateFrame() {
+        if creatorLayout == .split && format != .portrait {
+            creatorLayout = .screen
+            layouts.selectedSegment = 0
+        }
+        guide.creatorLayout = creatorLayout
         if format == .custom {
             customFrame = VideoGeometry.clampCustomFrame(customFrame, in: screenArea)
             captureFrame = customFrame
@@ -256,7 +274,19 @@ final class CapturePreview: NSObject {
         controls.alignment = .centerY
         controls.spacing = 10
         controls.detachesHiddenViews = true
-        for control in [formats as NSView, cancel, startNow] { controls.addArrangedSubview(control) }
+        controls.addArrangedSubview(formats)
+        if creatorLayout != nil {
+            startNow.title = "Record"
+            layouts.selectedSegment = 0
+            layouts.target = self
+            layouts.action = #selector(layoutChanged)
+            layouts.setAccessibilityLabel("Creator layout")
+            layouts.setToolTip("Camera above the screen in portrait", forSegment: 2)
+            layouts.setToolTip("Inset video with an editable background", forSegment: 3)
+            controls.addArrangedSubview(layouts)
+        }
+        controls.addArrangedSubview(cancel)
+        controls.addArrangedSubview(startNow)
         applyMaterial(to: toolbar)
         toolbar.addSubview(controls)
         guide.addSubview(toolbar)
@@ -340,6 +370,7 @@ private final class CaptureGuideView: NSView {
         static let top = EdgeSet(rawValue: 1 << 3)
     }
 
+    var creatorLayout: CreatorLayout? { didSet { needsDisplay = true } }
     var captureFrame: CGRect = .zero {
         didSet { if captureFrame != oldValue { updateGuide() } }
     }
@@ -382,6 +413,26 @@ private final class CaptureGuideView: NSView {
         ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
         ctx.stroke(captureFrame.insetBy(dx: 1, dy: 1))
 
+        if let layout = creatorLayout {
+            ctx.saveGState()
+            if layout.usesCamera {
+                let bubble = CaptureOverlayLayout(frame: captureFrame, format: mode == .portrait ? .portrait : .wide)
+                let diameter = bubble.cameraFrame(avoidingCaptions: false).width
+                let origin = CreatorLayout.bubbleOrigin(in: captureFrame, diameter: diameter)
+                let area = layout == .split ? CreatorLayout.cameraRegion(in: captureFrame)
+                    : bubble.cameraFrame(avoidingCaptions: true, origin: origin)
+                ctx.setFillColor(NSColor.black.withAlphaComponent(0.76).cgColor)
+                if layout == .split { ctx.fill(area) } else { ctx.fillEllipse(in: area) }
+                let camera = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)
+                camera?.draw(in: CGRect(x: area.midX - 14, y: area.midY - 10, width: 28, height: 20))
+            }
+            ctx.setLineWidth(1.5)
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.85).cgColor)
+            ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.cgColor)
+            ctx.stroke(CreatorLayout.safeRegion(in: captureFrame))
+            ctx.restoreGState()
+        }
         if mode == .custom {
             drawHandles(in: ctx)
             drawDimensionPill()

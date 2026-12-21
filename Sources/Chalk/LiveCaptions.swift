@@ -21,6 +21,7 @@ final class LiveCaptions {
                 .padding(.horizontal, layout.captionHorizontalPadding)
                 .padding(.vertical, layout.captionVerticalPadding)
                 .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
+                .opacity(state.text.isEmpty ? 0 : 1)
                 .padding(4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
@@ -44,6 +45,13 @@ final class LiveCaptions {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         window.contentView = NSHostingView(rootView: CaptionView(state: state, layout: layout))
         panel = window
+    }
+
+    /// Register the empty preview before ScreenCaptureKit enumerates windows to exclude.
+    func registerPreview() -> CGWindowID? {
+        guard let panel else { return nil }
+        panel.orderFrontRegardless()
+        return panel.windowNumber > 0 ? CGWindowID(panel.windowNumber) : nil
     }
 
     func update(_ text: String) {
