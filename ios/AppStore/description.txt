@@ -18,11 +18,13 @@ EDIT
 SHARE
 • The finished video is copied when you stop, ready to paste into a message
 • Save to Photos, or share to any app
+• Copy a link that anyone can watch in a browser
 • No watermark
 
 PRIVATE
-• No account
-• Videos and captions stay on your iPhone until you share them
+• No account needed to record, caption, edit or save
+• Videos stay on your iPhone until you share them
+• Sign in with Apple or Google only to share by link
 
 Captions depend on your iPhone’s language and may need a one-time download from Apple. Some apps block screen recording of protected video.
 

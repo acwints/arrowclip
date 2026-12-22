@@ -58,6 +58,8 @@ final class HostedSharing: ObservableObject {
     /// Upload progress by recording folder name.
     @Published private(set) var progress: [String: Double] = [:]
     var onMessage: ((String) -> Void)?
+    /// An upload is starting, so the app can ask the system for time to finish it.
+    var onUpload: (() -> Void)?
     /// Every recording folder, to find unfinished uploads.
     var folders: () -> [URL] = { [] }
 
@@ -213,6 +215,7 @@ final class HostedSharing: ObservableObject {
             await upload(receipt, in: folder)
         }
         uploads[receipt.id] = (folder, task)
+        onUpload?()
     }
 
     private func upload(_ receipt: Receipt, in folder: URL) async {
@@ -284,6 +287,24 @@ final class HostedSharing: ObservableObject {
         guard let index = receipts.firstIndex(where: { $0.id == receipt.id }) else { return }
         change(&receipts[index])
         try? Self.write(receipts, in: folder)
+    }
+
+    /// Stops this recording's uploads. With `deletingHosted`, its uploaded copies and their links go too.
+    func remove(_ folder: URL, deletingHosted: Bool) async throws {
+        for receipt in Self.receipts(in: folder) {
+            if deletingHosted, receipt.user == account {
+                do { try await api.discardRecording(receipt.id) } catch let failure as HostedShareFailure where failure.status == 404 {}
+            }
+            forget(receipt, in: folder)
+        }
+    }
+
+    /// After the account is deleted, nothing it uploaded exists any more.
+    func forgetAccount() {
+        for folder in folders() {
+            for receipt in Self.receipts(in: folder) where receipt.user == account { forget(receipt, in: folder) }
+        }
+        account = nil
     }
 
     private func forget(_ receipt: Receipt, in folder: URL) {

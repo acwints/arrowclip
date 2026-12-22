@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
+import { createHash, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign, verify } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 
@@ -12,12 +12,19 @@ const creator = `creator-${run}@gmail.com`
 const workspace = `workspace-${run}@studio.example.test`
 const unverified = `unverified-${run}@gmail.com`
 const outsideGoogle = `outside-${run}@example.test`
+const relay = `relay-${run}@privaterelay.appleid.com`
+const bundleId = 'com.winteradvisory.arrowclip'
+const serviceId = `${bundleId}.web`
+const appleKey = generateKeyPairSync('ec', { namedCurve: 'P-256' })
 assert.equal(process.env.DATABASE_URL, database, 'Auth smoke test requires the local database.')
 Object.assign(process.env, {
   PORT: new URL(origin).port,
   BETTER_AUTH_URL: origin,
   GOOGLE_CLIENT_ID: clientId,
   GOOGLE_CLIENT_SECRET: 'arrowclip-local-auth-smoke',
+  APPLE_KEY_ID: 'LOCALKEY',
+  APPLE_PRIVATE_KEY: appleKey.privateKey.export({ type: 'pkcs8', format: 'pem' }).replaceAll('\n', '\\n'),
+  APPLE_SERVICE_ID: serviceId,
   ARROWCLIP_ALLOWED_EMAILS: pilot,
   MAILPIT_URL: '',
   RESEND_API_KEY: '',
@@ -33,7 +40,34 @@ const profiles = new Map([
   ['unverified', { email: unverified, email_verified: false }],
   ['outsideGoogle', { email: outsideGoogle, email_verified: true }],
 ])
+const revoked = []
 const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+const hash = value => createHash('sha256').update(value)
+function idToken(claims) {
+  const now = Math.floor(Date.now() / 1000)
+  const payload = `${encode({ alg: 'RS256', kid: jwk.kid })}.${encode({ iat: now, exp: now + 300, ...claims })}`
+  return `${payload}.${sign('rsa-sha256', Buffer.from(payload), privateKey).toString('base64url')}`
+}
+function appleToken(claims) {
+  return idToken({ iss: 'https://appleid.apple.com', aud: bundleId, email_verified: 'true', ...claims })
+}
+/** Apple's side: checks the signed client secret, then answers like its token and revoke endpoints. */
+function appleService(path, form) {
+  const [header, claims, signature] = form.get('client_secret').split('.')
+  assert.ok(verify('sha256', Buffer.from(`${header}.${claims}`),
+    { key: createPublicKey(appleKey.publicKey.export({ type: 'spki', format: 'pem' })), dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url')))
+  assert.equal(JSON.parse(Buffer.from(claims, 'base64url')).sub, form.get('client_id'))
+  if (path === '/auth/revoke') {
+    revoked.push([form.get('client_id'), form.get('token')])
+    return new Response(null, { status: 200 })
+  }
+  const code = form.get('code')
+  if (code === 'broken') return new Response('{}', { status: 400 })
+  return Response.json({
+    refresh_token: `grant-${code}`, access_token: 'local-test-only', token_type: 'Bearer', expires_in: 3600,
+    id_token: appleToken({ aud: form.get('client_id'), sub: `apple-${run}`, email: relay }),
+  })
+}
 const request = globalThis.fetch
 globalThis.fetch = async (input, options) => {
   const url = new URL(input instanceof Request ? input.url : input)
@@ -41,13 +75,12 @@ globalThis.fetch = async (input, options) => {
     const code = new URLSearchParams(options?.body ?? await input.text()).get('code')
     const profile = profiles.get(code)
     assert.ok(profile)
-    const now = Math.floor(Date.now() / 1000)
-    const claims = { ...profile, sub: `${code}-${run}`, name: 'Arrowclip Tester', aud: clientId, iss: 'https://accounts.google.com', iat: now, exp: now + 300 }
-    const payload = `${encode({ alg: 'RS256', kid: jwk.kid })}.${encode(claims)}`
-    const signature = sign('rsa-sha256', Buffer.from(payload), privateKey).toString('base64url')
-    return Response.json({ id_token: `${payload}.${signature}`, access_token: 'local-test-only', token_type: 'Bearer' })
+    const token = idToken({ ...profile, sub: `${code}-${run}`, name: 'Arrowclip Tester', aud: clientId, iss: 'https://accounts.google.com' })
+    return Response.json({ id_token: token, access_token: 'local-test-only', token_type: 'Bearer' })
   }
   if (url.href === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({ keys: [jwk] })
+  if (url.href === 'https://appleid.apple.com/auth/keys') return Response.json({ keys: [jwk] })
+  if (url.origin === 'https://appleid.apple.com') return appleService(url.pathname, new URLSearchParams(options?.body ?? await input.text()))
   assert.equal(url.origin, origin, 'Auth smoke test requests must stay local.')
   return request(input, options)
 }
@@ -56,16 +89,17 @@ const devices = []
 function client() {
   const [ipHigh, ipLow] = randomBytes(2)
   const jar = new Map()
-  return async (path, { json, token, appOrigin = origin } = {}) => {
+  return async (path, { json, form, token, appOrigin = origin, method = json || form ? 'POST' : 'GET' } = {}) => {
     const headers = new Headers({ Origin: appOrigin, 'x-real-ip': `198.18.${ipHigh}.${ipLow}` })
     if (jar.size) headers.set('Cookie', [...jar].map(([name, value]) => `${name}=${value}`).join('; '))
     if (json) headers.set('Content-Type', 'application/json')
     if (token) headers.set('Authorization', `Bearer ${token}`)
-    const response = await fetch(`${origin}${path}`, { headers, method: json ? 'POST' : 'GET', body: JSON.stringify(json), redirect: 'manual' })
+    const response = await fetch(`${origin}${path}`, { headers, method, body: form ? new URLSearchParams(form) : JSON.stringify(json), redirect: 'manual' })
     for (const cookie of response.headers.getSetCookie()) {
       const [entry] = cookie.split(';', 1)
       const equals = entry.indexOf('=')
-      jar.set(entry.slice(0, equals), entry.slice(equals + 1))
+      if (equals + 1 < entry.length) jar.set(entry.slice(0, equals), entry.slice(equals + 1))
+      else jar.delete(entry.slice(0, equals))
     }
     return response
   }
@@ -93,7 +127,7 @@ const db = new pg.Pool({ connectionString: database })
 try {
   await import('../railway/server.mjs')
   const anonymous = client()
-  assert.deepEqual(await (await anonymous('/api/oauth/providers')).json(), { google: true, emailCode: false })
+  assert.deepEqual(await (await anonymous('/api/oauth/providers')).json(), { apple: true, google: true, emailCode: false })
   await db.query(`insert into "user" (id, name, email, "emailVerified") values ($1, 'Pilot Member', $2, true)`, [run, pilot])
 
   const browser = client()
@@ -146,10 +180,106 @@ try {
     assert.equal((await desktop('/api/workspaces', { token })).status, 401)
     assert.equal((await browser('/api/workspaces')).status, 200)
   }
+
+  // iPhone, Google: the system browser finishes the sign-in and hands the app a code only it can use.
+  const verifier = randomBytes(32).toString('base64url')
+  const state = randomBytes(32).toString('base64url')
+  const challenge = hash(verifier).digest('base64url')
+  async function phoneGoogle(call, code) {
+    const start = await call(`/api/phone/google?${new URLSearchParams({ challenge, state })}`)
+    assert.equal(start.status, 302)
+    const authorization = new URL(start.headers.get('Location'))
+    assert.equal(authorization.origin, 'https://accounts.google.com')
+    const callback = await call(`/api/auth/callback/google?${new URLSearchParams({ state: authorization.searchParams.get('state'), code })}`)
+    const back = new URL(callback.headers.get('Location'))
+    assert.equal(back.pathname, '/api/phone/return')
+    const done = await call(back.pathname + back.search)
+    assert.equal(done.status, 302)
+    const result = new URL(done.headers.get('Location'))
+    assert.equal(result.protocol + result.host, 'arrowclip:auth')
+    assert.equal(result.searchParams.get('state'), state)
+    return result.searchParams
+  }
+  const phone = client()
+  const safari = client()
+  assert.equal((await safari('/api/phone/google?challenge=short&state=short')).status, 400)
+  const first = (await phoneGoogle(safari, 'creator')).get('code')
+  assert.equal(await (await safari('/api/auth/get-session')).json(), null, 'The browser keeps no session')
+  assert.equal((await phone('/api/phone/session', { json: { code: first, verifier: state } })).status, 400)
+  assert.equal((await phone('/api/phone/session', { json: { code: first, verifier } })).status, 400, 'A wrong verifier uses up the code')
+  const second = (await phoneGoogle(client(), 'creator')).get('code')
+  const phoneSession = await phone('/api/phone/session', { json: { code: second, verifier } })
+  assert.equal(phoneSession.status, 200)
+  const phoneToken = (await phoneSession.json()).token
+  assert.equal((await phone('/api/phone/session', { json: { code: second, verifier } })).status, 400, 'A code works once')
+  assert.equal((await (await client()('/api/auth/get-session', { token: phoneToken })).json()).user.email, creator)
+  assert.equal((await phoneGoogle(client(), 'unverified')).get('error'), 'google_email_verification_required')
+  // A browser that is already signed in gives nothing to an app that skipped Google.
+  assert.equal((await browser('/api/phone/return')).status, 400)
+  assert.equal((await browser('/api/auth/get-session')).status, 200)
+
+  // iPhone, Apple.
+  const nonce = randomBytes(32).toString('base64url')
+  const hashed = hash(nonce).digest('hex')
+  const apple = (claims, more = {}) => client()('/api/phone/apple', { json: {
+    identityToken: appleToken({ sub: `apple-${run}`, email: relay, nonce: hashed, ...claims }), authorizationCode: 'native', nonce, ...more,
+  } })
+  assert.equal((await apple({ aud: 'com.example.other' })).status, 401, 'Another app’s token')
+  assert.equal((await apple({}, { nonce: hashed })).status, 401, 'The hashed nonce is not proof')
+  assert.equal((await apple({ exp: 1 })).status, 401)
+  assert.equal((await apple({ email_verified: 'false' })).status, 401)
+  assert.equal((await client()('/api/auth/sign-in/social', { json: { provider: 'apple', idToken: { token: appleToken({ sub: 'x', email: relay }) } } })).status, 400)
+  const signedIn = await apple({}, { givenName: 'Relay', familyName: 'Tester' })
+  assert.equal(signedIn.status, 200)
+  const { token: appleSession } = await signedIn.json()
+  const appleUser = (await (await phone('/api/auth/get-session', { token: appleSession })).json()).user
+  assert.deepEqual([appleUser.email, appleUser.name], [relay, 'Relay Tester'])
+  const again = await (await apple({}, { authorizationCode: 'broken' })).json()
+  assert.equal((await (await phone('/api/auth/get-session', { token: again.token })).json()).user.id, appleUser.id)
+  const { rows: [grant] } = await db.query('select "refreshToken" from "account" where "userId" = $1', [appleUser.id])
+  assert.ok(grant.refreshToken && !grant.refreshToken.includes('grant-native'), 'The Apple grant is stored encrypted')
+  // The same Apple email joins the account that Google made.
+  const linked = await (await apple({ sub: `apple-creator-${run}`, email: creator })).json()
+  const creatorId = (await (await phone('/api/auth/get-session', { token: linked.token })).json()).user.id
+  assert.equal(creatorId, publicSession.user.id)
+
+  // Browser, Apple: a form post from Apple's origin reaches the same account.
+  const web = client()
+  const started = await (await web('/api/auth/sign-in/social', { json: { provider: 'apple', disableRedirect: true, callbackURL: `${origin}/app/` } })).json()
+  const appleURL = new URL(started.url)
+  assert.equal(appleURL.searchParams.get('client_id'), serviceId)
+  assert.equal(appleURL.searchParams.get('redirect_uri'), `${origin}/api/auth/callback/apple`)
+  const posted = await web('/api/auth/callback/apple', { form: { state: appleURL.searchParams.get('state'), code: 'web' }, appOrigin: 'https://appleid.apple.com' })
+  assert.equal(posted.status, 302)
+  const landing = new URL(posted.headers.get('Location'))
+  assert.equal(new URL((await web(landing.pathname + landing.search)).headers.get('Location')).pathname, '/app/')
+  assert.equal((await (await web('/api/auth/get-session')).json()).user.id, appleUser.id)
+
+  // Deleting an account closes its workspaces, ends every session and revokes Apple's grant.
+  const auth = { token: appleSession }
+  const workspaceId = await (await phone('/api/workspaces', { ...auth, json: {} })).json()
+  const { id: recordingId } = await (await phone(`/api/workspaces/${workspaceId}/recordings`, { ...auth, json: { title: 'Clip', contentType: 'video/mp4', byteSize: 10 } })).json()
+  await phone(`/api/recordings/${recordingId}/share`, { ...auth, json: {} })
+  assert.equal((await client()('/api/account', { method: 'DELETE' })).status, 401)
+  assert.equal((await phone('/api/account', { ...auth, method: 'DELETE', appOrigin: 'https://example.test' })).status, 403)
+  await db.query("update workspaces set checkout_pending_until = now() + interval '1 minute' where id = $1", [workspaceId])
+  assert.equal((await phone('/api/account', { ...auth, method: 'DELETE' })).status, 409)
+  await db.query('update workspaces set checkout_pending_until = null where id = $1', [workspaceId])
+  assert.equal((await phone('/api/account', { ...auth, method: 'DELETE' })).status, 204)
+  assert.deepEqual(revoked, [[bundleId, 'grant-native']])
+  assert.equal((await phone('/api/workspaces', auth)).status, 401)
+  assert.equal(await (await web('/api/auth/get-session')).json(), null)
+  assert.equal((await db.query('select 1 from "user" where id = $1', [appleUser.id])).rowCount, 0)
+  const { rows: [closed] } = await db.query(`select w.name, w.closed_at is not null as closed, r.discarded_at is not null as discarded, r.share_token_hash
+    from workspaces w join recordings r on r.workspace_id = w.id where w.id = $1`, [workspaceId])
+  assert.deepEqual(closed, { name: 'Deleted', closed: true, discarded: true, share_token_hash: null })
+  await db.query('delete from workspaces where id = $1', [workspaceId])
+
+  console.log('iPhone Google and Apple sign-in, Apple in the browser, and account deletion passed.')
   console.log('Google signup, account linking, and Mac and Windows authorization passed.')
 } finally {
   await db.query('delete from "deviceCode" where "deviceCode" = any($1)', [devices])
-  await db.query('delete from "user" where email = any($1)', [[pilot, creator, workspace, unverified, outsideGoogle]])
+  await db.query('delete from "user" where email = any($1)', [[pilot, creator, workspace, unverified, outsideGoogle, relay]])
   await db.end()
   process.kill(process.pid, 'SIGTERM')
 }

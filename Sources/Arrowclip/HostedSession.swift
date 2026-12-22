@@ -1,13 +1,19 @@
 import Foundation
 import Security
 
-/// This Mac's signed session, separate from the browser session. The recorder
+/// This device's signed session, separate from the browser session. The recorder
 /// does not touch Keychain until the user copies a link or an upload needs to resume.
 enum HostedSession {
+    #if os(iOS)
+    private static let service = "com.winteradvisory.arrowclip.hosted"
+    #else
+    private static let service = "com.winteradvisory.arrowclip.mac.hosted"
+    #endif
+
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.winteradvisory.arrowclip.mac.hosted",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: "arrowclip.com",
         ]
     }
@@ -31,6 +37,10 @@ enum HostedSession {
         if SecItemUpdate(query as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
             var item = query
             item[kSecAttrLabel as String] = "Arrowclip"
+            #if os(iOS)
+            // Never leaves this iPhone in a backup. Uploads can still read it while the screen is locked.
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            #endif
             item[kSecValueData as String] = attributes[kSecValueData as String]
             SecItemAdd(item as CFDictionary, nil)
         }

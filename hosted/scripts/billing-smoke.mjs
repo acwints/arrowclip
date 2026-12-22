@@ -33,6 +33,7 @@ Object.assign(process.env, {
 const subscriptions = new Map()
 const checkouts = new Map()
 const checkoutLog = []
+let refuseCancel = true
 const realFetch = globalThis.fetch
 globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input instanceof Request ? input.url : input)
@@ -65,6 +66,12 @@ globalThis.fetch = async (input, options = {}) => {
   if (options.method === 'GET' && path.startsWith('subscriptions/')) {
     const subscription = subscriptions.get(path.split('/')[1])
     return subscription ? Response.json(subscription) : Response.json({ detail: 'Not found' }, { status: 404 })
+  }
+  if (options.method === 'DELETE' && path.startsWith('subscriptions/')) {
+    if (refuseCancel) return Response.json({ detail: 'Unavailable' }, { status: 500 })
+    const subscription = subscriptions.get(path.split('/')[1])
+    Object.assign(subscription, { status: 'canceled', ended_at: new Date().toISOString() })
+    return Response.json(subscription)
   }
   throw new Error(`Unexpected Polar request: ${options.method} ${path}`)
 }
@@ -302,6 +309,15 @@ try {
   await db.query('UPDATE workspaces SET billing_attempted_at = NULL WHERE id = $1', [second])
   await localBilling().refreshDue()
   assert.equal((await db.query('SELECT polar_checkout_id FROM workspaces WHERE id = $1', [second])).rows[0].polar_checkout_id, null)
+
+  // Deleting the owner's account must not leave a subscription renewing.
+  await expect(owner.call('/api/account', { method: 'DELETE' }), 409, 'Keep the account when the subscription cannot end')
+  assert.equal((await state()).seats, 5)
+  refuseCancel = false
+  await expect(owner.call('/api/account', { method: 'DELETE' }), 204, 'Delete a paying account')
+  assert.equal(subscriptions.get(replacement).status, 'canceled')
+  await expect(owner.call('/api/workspaces'), 401, 'Deletion ends the session')
+  assert.ok((await db.query('SELECT closed_at FROM workspaces WHERE id = $1', [workspace])).rows[0].closed_at)
   console.log(`PASS: Polar (${model}) trial, concurrent checkout, retry, seat limits, portal, grace period, reconciliation and reactivation.`)
 } finally {
   await db.query('delete from "user" where email like $1', [`arrowclip-billing-%-${runId}@example.com`])

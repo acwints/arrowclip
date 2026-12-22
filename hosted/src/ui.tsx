@@ -5,7 +5,7 @@ export function useAction() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, onError?: () => void) {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
@@ -14,6 +14,7 @@ export function useAction() {
       await action()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Something went wrong. Try again.')
+      onError?.()
     } finally {
       inFlight.current = false
       setBusy(false)

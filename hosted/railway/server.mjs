@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { HTTPException } from 'hono/http-exception'
 import pg from 'pg'
+import { accountRoutes, clearPhoneSignIns } from './accounts.mjs'
 import { createAuth } from './auth.mjs'
 import { createBilling } from './billing.mjs'
 import { cleanupRecordings, expireRecordings, recordingRoutes } from './recordings.mjs'
@@ -54,7 +55,7 @@ function appOrigin() {
 
 function createApp({ pool, storage, origin, billing }) {
   const app = new Hono()
-  const { auth, providers, secret } = createAuth(pool, origin)
+  const { auth, providers, secret, apple, appleGrants, signToken } = createAuth(pool, origin)
   const requireUser = async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers })
     if (!session?.user?.emailVerified) return c.json({ error: 'Sign in to continue.' }, 401)
@@ -67,9 +68,9 @@ function createApp({ pool, storage, origin, billing }) {
     return c.json({ status: 'ok' })
   })
   app.use('/api/*', async (c, next) => {
-    // Polar signs its webhook instead of sending an Origin.
-    const unsigned = c.req.path !== '/api/polar/webhook'
-    if (unsigned && !['GET', 'HEAD'].includes(c.req.method) && c.req.header('Origin') !== origin.origin) {
+    // Polar signs its webhook instead of sending an Origin. Apple posts its callback, which is checked against sign-in state.
+    const checked = !['/api/polar/webhook', '/api/auth/callback/apple'].includes(c.req.path)
+    if (checked && !['GET', 'HEAD'].includes(c.req.method) && c.req.header('Origin') !== origin.origin) {
       c.res = c.json({ error: 'Invalid request origin.' }, 403)
     } else {
       await next()
@@ -88,15 +89,15 @@ function createApp({ pool, storage, origin, billing }) {
   app.post('/api/auth/email-otp/send-verification-otp', handleAuth)
   app.post('/api/auth/sign-in/email-otp', handleAuth)
   app.post('/api/auth/sign-out', handleAuth)
-  if (providers.google) {
-    app.post('/api/auth/sign-in/social', handleAuth)
-    app.get('/api/auth/callback/google', handleAuth)
-  }
-  if (providers.google || providers.emailCode) {
+  if (providers.google || providers.apple) app.post('/api/auth/sign-in/social', handleAuth)
+  if (providers.google) app.get('/api/auth/callback/google', handleAuth)
+  if (providers.apple) app.on(['GET', 'POST'], '/api/auth/callback/apple', handleAuth)
+  if (providers.google || providers.apple || providers.emailCode) {
     app.post('/api/auth/device/code', handleAuth)
     app.post('/api/auth/device/approve', handleAuth)
   }
   app.post('/api/auth/device/token', handleAuth)
+  accountRoutes(app, { pool, auth, requireUser, providers, billing, origin, secret, apple, appleGrants, signToken })
   billing.routes(app, { requireUser })
   workspaceRoutes(app, { pool, requireUser, billing, origin })
   recordingRoutes(app, { pool, requireUser, auth, storage, billing, origin, secret })
@@ -136,6 +137,7 @@ const billing = createBilling({ pool, origin })
 
 async function cleanup() {
   await pool.query('delete from "deviceCode" where "expiresAt" < now()')
+  await clearPhoneSignIns(pool)
   if (billing.enabled) {
     try {
       await billing.refreshDue()

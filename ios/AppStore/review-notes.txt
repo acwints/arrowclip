@@ -1,5 +1,7 @@
-No account or sign-in is needed. Everything runs on the iPhone.
+Recording, captions, trimming, importing, saving and sharing the video file need no account.
+
+Account: only Copy Link uses one. Open a video and tap Copy Link, then use Sign in with Apple or Google. Any account works and starts immediately. The video is uploaded and its link is copied. Delete the video to turn the link off. Account settings are in Library, then the person icon. Delete Account is there and deletes the account, its uploaded videos and its links right away.
 
 Camera: allow camera and microphone access, tap the red button, talk, then tap it again. The captioned video opens and is copied to the clipboard. Captions use Apple's on-device speech recognition and may need a one-time model download the first time.
 
-Screen recording: choose Screen, tap the red button, turn on the microphone, tap Start Broadcast, open another app and talk. Stop from the red indicator at the top of the screen, then return to Arrowclip. The app includes a ReplayKit broadcast upload extension. It does not stream or upload. It saves the recording to the app's own App Group container so the app can add captions.
+Screen recording: choose Screen, tap the red button, turn on the microphone, tap Start Broadcast, open another app and talk. Stop from the red indicator at the top of the screen, then return to Arrowclip. The app includes a ReplayKit broadcast upload extension. The extension does not stream or upload. It saves the recording to the app's own App Group container so the app can add captions.

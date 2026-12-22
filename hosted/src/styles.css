@@ -70,6 +70,8 @@ h2 { font-size: 1.125rem; line-height: 1.3; }
 .auth-panel h1 { font-size: 2rem; line-height: 1.1; letter-spacing: -.025em; }
 .auth-legal { color: var(--color-muted); font-size: .875rem; }
 .form-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.apple-button { border-color: #000; background: #000; color: #fff; }
+.apple-button:hover { border-color: #000; background: #000; opacity: .85; }
 .google-button {
   border-color: var(--color-google-rule);
   background: var(--color-google);

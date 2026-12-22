@@ -2,7 +2,9 @@ import { createHmac } from 'node:crypto'
 import { betterAuth } from 'better-auth'
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api'
 import { bearer, deviceAuthorization, emailOTP } from 'better-auth/plugins'
+import { symmetricDecrypt, symmetricEncrypt } from 'better-auth/crypto'
 import { verifyGoogleIdToken } from 'better-auth/social-providers'
+import { appleOrigin, createApple } from './apple.mjs'
 import { createMailer } from './mail.mjs'
 
 export function createAuth(pool, origin) {
@@ -15,15 +17,25 @@ export function createAuth(pool, origin) {
   const sendEmail = createMailer(origin)
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim()
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim()
+  const apple = createApple()
   const providers = {
+    apple: Boolean(apple?.serviceId),
     google: Boolean(clientId && clientSecret),
     emailCode: Boolean(sendEmail),
   }
   const deviceBearer = bearer({ requireSignature: true })
+  // Match Better Auth's signed session-cookie format for app sessions sent as bearer tokens.
+  const signToken = token => `${token}.${createHmac('sha256', secret).update(token).digest('base64')}`
+  const appleGrants = {
+    seal: (clientId, token) => symmetricEncrypt({ key: secret, data: JSON.stringify({ clientId, token }) }),
+    open: async sealed => JSON.parse(await symmetricDecrypt({ key: secret, data: sealed })),
+  }
 
   const auth = betterAuth({
     appName: 'Arrowclip',
     baseURL: origin.origin,
+    // Apple posts its browser callback from its own origin.
+    trustedOrigins: providers.apple ? [appleOrigin] : [],
     secret,
     database: pool,
     advanced: {
@@ -41,8 +53,13 @@ export function createAuth(pool, origin) {
         '/device/approve': { window: 60, max: 12 },
       },
     },
-    socialProviders: providers.google ? {
-      google: {
+    socialProviders: {
+      ...(apple && { apple: {
+        clientId: apple.serviceId || apple.bundleId,
+        get clientSecret() { return apple.clientSecret(apple.serviceId) },
+        audience: [apple.bundleId, apple.serviceId].filter(Boolean),
+      } }),
+      ...(providers.google && { google: {
         clientId,
         clientSecret,
         prompt: 'select_account',
@@ -60,8 +77,8 @@ export function createAuth(pool, origin) {
             data: profile,
           }
         },
-      },
-    } : {},
+      } }),
+    },
     account: {
       updateAccountOnSignIn: false,
       accountLinking: { requireLocalEmailVerified: true },
@@ -73,6 +90,10 @@ export function createAuth(pool, origin) {
           return
         }
         const profile = source.oauth?.profile
+        // Apple verifies an Apple Account's email, and owns the private relay addresses it hands out.
+        if (source.oauth?.providerId === 'apple') {
+          return [true, 'true'].includes(profile?.email_verified) ? undefined : { error: 'apple_email_verification_required' }
+        }
         // Google is authoritative for Gmail and Workspace addresses. Workspace invites use verified email identity.
         const googleOwnsMailbox = profile?.email?.toLowerCase().endsWith('@gmail.com') ||
           (typeof profile?.hd === 'string' && profile.hd.length > 0)
@@ -85,12 +106,12 @@ export function createAuth(pool, origin) {
       account: {
         create: {
           before: async account => {
-            if (account.providerId === 'google') {
-              return { data: {
-                accessToken: null, refreshToken: null, idToken: null,
-                accessTokenExpiresAt: null, refreshTokenExpiresAt: null,
-              } }
-            }
+            if (account.providerId !== 'google' && account.providerId !== 'apple') return
+            const grant = account.providerId === 'apple' && account.refreshToken
+            return { data: {
+              accessToken: null, idToken: null, accessTokenExpiresAt: null, refreshTokenExpiresAt: null,
+              refreshToken: grant ? await appleGrants.seal(apple.serviceId, grant) : null,
+            } }
           },
         },
       },
@@ -98,8 +119,13 @@ export function createAuth(pool, origin) {
     onAPIError: { errorURL: new URL('/app/?authError=1', origin).href },
     hooks: {
       before: createAuthMiddleware(async ctx => {
-        if (ctx.path === '/sign-in/social' && (ctx.body?.idToken || ctx.body?.scopes?.length)) {
-          throw new APIError('BAD_REQUEST', { message: 'Start Google Sign In in the browser.' })
+        if (ctx.path === '/sign-in/social') {
+          const { provider, idToken, scopes } = ctx.body ?? {}
+          // Only the iPhone app's Apple sheet returns an identity token directly. Browsers use the redirect.
+          const direct = provider === 'apple' && typeof idToken?.nonce === 'string' && idToken.nonce.length >= 32
+          if (scopes?.length || (idToken && !direct) || (provider === 'apple' && !idToken && !providers.apple)) {
+            throw new APIError('BAD_REQUEST', { message: 'Start sign-in in the browser.' })
+          }
         }
         if (ctx.path === '/sign-in/email-otp' && !allowedEmail(ctx.body?.email)) {
           throw new APIError('BAD_REQUEST', { code: 'INVALID_OTP', message: 'Invalid sign-in code.' })
@@ -124,9 +150,7 @@ export function createAuth(pool, origin) {
         }
         if (ctx.path !== '/device/token') return
         if (typeof result?.access_token !== 'string') return
-        // Match Better Auth's signed session-cookie format for the desktop bearer session.
-        const signature = createHmac('sha256', ctx.context.secret).update(result.access_token).digest('base64')
-        ctx.context.returned = { ...result, access_token: `${result.access_token}.${signature}` }
+        ctx.context.returned = { ...result, access_token: signToken(result.access_token) }
       }),
     },
     plugins: [
@@ -157,5 +181,5 @@ export function createAuth(pool, origin) {
       }),
     ],
   })
-  return { auth, providers, secret }
+  return { auth, providers, secret, apple, appleGrants, signToken }
 }

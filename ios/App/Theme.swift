@@ -37,6 +37,20 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// The quieter button beside the filled one.
+struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Theme.body(17, weight: .semibold))
+            .foregroundStyle(Theme.onNight)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Theme.nightRaised, in: Capsule())
+            .opacity(configuration.isPressed || !enabled ? 0.6 : 1)
+    }
+}
+
 /// An icon over its label, for the row under the video.
 struct ToolLabelStyle: LabelStyle {
     @Environment(\.isEnabled) private var enabled

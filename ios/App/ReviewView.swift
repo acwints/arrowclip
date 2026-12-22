@@ -17,6 +17,11 @@ struct ReviewView: View {
     @State private var trim: ClosedRange<Double>?
     @State private var saved = false
     @State private var confirmsDelete = false
+    @State private var isLinking = false
+    @State private var showsSignIn = false
+    @State private var offersNewLink = false
+    @Environment(Account.self) private var account
+    @EnvironmentObject private var sharing: HostedSharing
 
     private var clip: Clip? { studio.clips.first { $0.id == id } }
 
@@ -53,12 +58,22 @@ struct ReviewView: View {
             if let clip { CaptionsView(edit: .init(get: { draft ?? clip.edit }, set: { draft = $0 }), clip: clip, playback: playback) }
         }
         .confirmationDialog("Delete This Video?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete Video", role: .destructive) {
-                if let clip { studio.delete(clip) }
-                dismiss()
+            if let clip { DeleteButtons(clip: clip) { dismiss() } }
+        }
+        .alert("This Video’s Link Was Turned Off", isPresented: $offersNewLink) {
+            Button("Copy New Link") { copyLink(replacingRevoked: true) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $showsSignIn) {
+            SignInView {
+                showsSignIn = false
+                copyLink()
             }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.success, trigger: studio.copied) { _, new in new == id }
+        .sensoryFeedback(.success, trigger: studio.copiedLink) { _, new in new == id }
         .problemAlert(studio)
     }
 
@@ -106,21 +121,35 @@ struct ReviewView: View {
         var file: URL?
         if case .ready(let url) = status { file = url }
         return VStack(spacing: 10) {
-            Button { studio.copy(clip) } label: {
-                HStack(spacing: 8) {
-                    switch status {
-                    case .captioning, .rendering:
-                        ProgressView().tint(Theme.night)
-                        Text(status == .captioning ? "Writing Captions" : "Finishing Video")
-                    case .failed: Text("Try Again")
-                    default:
-                        Image(systemName: studio.copied == id ? "checkmark" : "doc.on.doc")
-                        Text(studio.copied == id ? "Copied" : "Copy")
+            HStack(spacing: 10) {
+                Button { studio.copy(clip) } label: {
+                    HStack(spacing: 8) {
+                        switch status {
+                        case .captioning, .rendering:
+                            ProgressView().tint(Theme.night)
+                            Text(status == .captioning ? "Captioning" : "Finishing")
+                        case .failed: Text("Try Again")
+                        default:
+                            Image(systemName: studio.copied == id ? "checkmark" : "doc.on.doc")
+                            Text(studio.copied == id ? "Copied" : "Copy")
+                        }
                     }
                 }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(status == .captioning || status == .rendering)
+                Button { copyLink() } label: {
+                    HStack(spacing: 8) {
+                        if isLinking { ProgressView().tint(Theme.onNight) } else {
+                            Image(systemName: studio.copiedLink == id ? "checkmark" : "link")
+                        }
+                        Text(studio.copiedLink == id ? "Link Copied" : "Copy Link")
+                    }
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(file == nil || isLinking)
             }
-            .buttonStyle(PrimaryButtonStyle())
-            .disabled(status == .captioning || status == .rendering)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             HStack(spacing: 4) {
                 Button("Captions", systemImage: "captions.bubble") { draft = clip.edit }
                     .disabled(clip.info.originalCaptions == nil)
@@ -151,6 +180,30 @@ struct ReviewView: View {
             HStack {
                 Text(problem).font(Theme.body(14)).foregroundStyle(Theme.onNightMuted)
                 Button("Retry") { studio.prepare(clip, copy: true) }.font(Theme.body(14, weight: .semibold))
+            }
+        } else if let progress = sharing.progress[id] {
+            Text("Uploading \(Int(progress * 100))%").font(Theme.body(14)).monospacedDigit().foregroundStyle(Theme.onNightMuted)
+        }
+    }
+
+    private func copyLink(replacingRevoked: Bool = false) {
+        guard !isLinking, let clip else { return }
+        isLinking = true
+        Task {
+            defer { isLinking = false }
+            do {
+                try await studio.copyLink(clip, replacingRevoked: replacingRevoked)
+            } catch HostedSharing.LinkError.setup {
+                if sharing.account == nil {
+                    account.expired()
+                    showsSignIn = true
+                } else {
+                    studio.problem = "This workspace is paused, so it can’t make links."
+                }
+            } catch HostedSharing.LinkError.revoked {
+                offersNewLink = true
+            } catch {
+                studio.problem = (error as? HostedShareFailure)?.message ?? "Couldn’t make a link. Check your connection."
             }
         }
     }

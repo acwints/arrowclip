@@ -204,6 +204,12 @@ export function createBilling({ pool, origin }) {
     return result.rowCount === 1 && paidStatuses.includes(status)
   }
 
+  // Ends the subscription now, for an account that is being deleted.
+  async function end(subscriptionId) {
+    if (!configured) return
+    await polar('DELETE', `subscriptions/${encodeURIComponent(subscriptionId)}`)
+  }
+
   async function checkSession(workspaceId, sessionId) {
     const session = await polar('GET', `checkouts/${sessionId}`)
     if (session.metadata?.workspace_id !== workspaceId || session.product_id !== productId) {
@@ -380,5 +386,5 @@ export function createBilling({ pool, origin }) {
     })
   }
 
-  return { get enabled() { return enabled() }, reconcile, refreshDue, trialEndsAt, retentionEndsAt, access, requireUsable, requireFreeSeat, storageLimit, summary, routes }
+  return { get enabled() { return enabled() }, reconcile, end, refreshDue, trialEndsAt, retentionEndsAt, access, requireUsable, requireFreeSeat, storageLimit, summary, routes }
 }

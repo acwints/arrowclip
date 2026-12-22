@@ -5,6 +5,12 @@ struct HostedWorkspace: Decodable, Identifiable, Sendable {
     let name: String
     let role: String
     let access: String
+    var memberCount: Int? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, role, access
+        case memberCount = "member_count"
+    }
 
     var paused: Bool { access == "paused" }
     var billingURL: URL? {
@@ -72,7 +78,7 @@ actor HostedShareAPI {
     private let storage: URLSession
     private lazy var sessionToken: String? = origin == Self.origin ? HostedSession.read() : nil
 
-    private func setToken(_ token: String?) {
+    func setToken(_ token: String?) {
         sessionToken = token
         if origin == Self.origin { HostedSession.save(token) }
     }
@@ -261,7 +267,7 @@ actor HostedShareAPI {
         "recordings/\(id.uuidString.lowercased())/\(action)"
     }
 
-    private func request(_ path: String, method: String = "GET", body: [String: Any]? = nil, revoking: String? = nil) async throws -> Data {
+    func request(_ path: String, method: String = "GET", body: [String: Any]? = nil, revoking: String? = nil) async throws -> Data {
         try Task.checkCancellation()
         var request = URLRequest(url: origin.appendingPathComponent("api").appendingPathComponent(path))
         request.httpMethod = method
@@ -306,7 +312,7 @@ actor HostedShareAPI {
         return value
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         do {
             return try JSONDecoder().decode(type, from: data)
         } catch {

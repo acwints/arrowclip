@@ -206,7 +206,7 @@ export function Workspaces({ user, invite, account, signOutError }: {
         setSelected(id)
         setView('recordings')
         reload()
-      }} /> : view === 'team' ? <Team key={workspace.id} workspace={workspace} onChanged={reload} /> :
+      }} /> : view === 'team' ? <Team key={workspace.id} workspace={workspace} email={user.email} onChanged={reload} /> :
         view === 'billing' && owner ? <Billing key={workspace.id} workspace={workspace} reload={reload} /> :
           <Library key={`${workspace.id}:${visit}`} workspace={workspace} userId={user.id} onInvite={() => setView('team')} />}
     </main>

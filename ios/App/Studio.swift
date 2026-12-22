@@ -30,6 +30,8 @@ final class Studio {
     private(set) var status: [Clip.ID: Status] = [:]
     /// The clip whose finished video is on the clipboard.
     private(set) var copied: Clip.ID?
+    /// The clip whose viewing link is on the clipboard.
+    private(set) var copiedLink: Clip.ID?
     private(set) var captionProblems: [Clip.ID: String] = [:]
     private(set) var isImporting = false
     var open: Clip?
@@ -38,11 +40,13 @@ final class Studio {
     @ObservationIgnored let store: RecordingStore
     @ObservationIgnored private var work: [Clip.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var waitingToCopy: (id: Clip.ID, url: URL)?
+    @ObservationIgnored let sharing: HostedSharing
     @ObservationIgnored private var pasteboardChange = -1
     @ObservationIgnored private let preferences: UserDefaults
 
-    init(store: RecordingStore = RecordingStore(), preferences: UserDefaults = .standard) {
+    init(store: RecordingStore = RecordingStore(), sharing: HostedSharing? = nil, preferences: UserDefaults = .standard) {
         self.store = store
+        self.sharing = sharing ?? HostedSharing()
         self.preferences = preferences
         let finished = Set(store.recordings().map(\.lastPathComponent))
         // Left behind when the app was closed mid-recording; the movie was never finished.
@@ -51,6 +55,8 @@ final class Studio {
             try? FileManager.default.removeItem(at: folder)
         }
         clips = store.recordings().compactMap(load)
+        self.sharing.folders = { store.recordings() }
+        self.sharing.onMessage = { [weak self] in self?.problem = $0 }
     }
 
     private func load(_ folder: URL) -> Clip? {
@@ -115,6 +121,8 @@ final class Studio {
         let previous = work[clip.id]
         previous?.cancel()
         if copied == clip.id { copied = nil }
+        // The link shows the version from before this edit.
+        if copiedLink == clip.id { copiedLink = nil }
         status[clip.id] = clip.info.originalCaptions == nil ? .captioning : .rendering
         let background = UIApplication.shared.beginBackgroundTask()
         work[clip.id] = Task {
@@ -158,18 +166,33 @@ final class Studio {
     private func put(_ url: URL, id: Clip.ID) {
         // iOS ignores clipboard changes from the background, so this waits for the app to return.
         guard UIApplication.shared.applicationState == .active else { return waitingToCopy = (id, url) }
-        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
-        UIPasteboard.general.setData(data, forPasteboardType: UTType.mpeg4Movie.identifier)
+        if url.isFileURL {
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return }
+            UIPasteboard.general.setData(data, forPasteboardType: UTType.mpeg4Movie.identifier)
+        } else {
+            UIPasteboard.general.string = url.absoluteString
+        }
         pasteboardChange = UIPasteboard.general.changeCount
-        copied = id
+        copied = url.isFileURL ? id : nil
+        copiedLink = url.isFileURL ? nil : id
+    }
+
+    /// Uploads the finished copy and puts its viewing link on the clipboard while the upload runs.
+    func copyLink(_ clip: Clip, replacingRevoked: Bool = false) async throws {
+        guard case .ready(let file) = status[clip.id] else { return }
+        let date = clip.info.createdAt.formatted(date: .abbreviated, time: .shortened)
+        let url = try await sharing.link(for: .init(folder: clip.folder, file: file, title: "Video · \(date)", duration: clip.length),
+                                         replacingRevoked: replacingRevoked)
+        if status[clip.id] == .ready(file) { put(url, id: clip.id) }
     }
 
     func becameActive() {
         if let waiting = waitingToCopy {
             waitingToCopy = nil
-            if FileManager.default.fileExists(atPath: waiting.url.path) { put(waiting.url, id: waiting.id) }
-        } else if copied != nil, UIPasteboard.general.changeCount != pasteboardChange {
+            if !waiting.url.isFileURL || FileManager.default.fileExists(atPath: waiting.url.path) { put(waiting.url, id: waiting.id) }
+        } else if copied != nil || copiedLink != nil, UIPasteboard.general.changeCount != pasteboardChange {
             copied = nil
+            copiedLink = nil
         }
     }
 
@@ -215,6 +238,18 @@ final class Studio {
         if open?.id == clip.id { open = clip }
     }
 
+    func hasLink(_ clip: Clip) -> Bool {
+        HostedSharing.receipts(in: clip.folder).contains { $0.linked && $0.user == sharing.account }
+    }
+
+    /// Keeps the video here when its link could not be turned off.
+    func deleteWithLink(_ clip: Clip) async {
+        do {
+            try await sharing.remove(clip.folder, deletingHosted: true)
+            delete(clip)
+        } catch { problem = "The link could not be turned off, so nothing was deleted. Check your connection and try again." }
+    }
+
     func delete(_ clip: Clip) {
         let running = work.removeValue(forKey: clip.id)
         running?.cancel()
@@ -224,6 +259,7 @@ final class Studio {
         if waitingToCopy?.id == clip.id { waitingToCopy = nil }
         Task {
             await running?.value
+            try? await sharing.remove(clip.folder, deletingHosted: false)
             try? FileManager.default.removeItem(at: clip.folder)
         }
     }

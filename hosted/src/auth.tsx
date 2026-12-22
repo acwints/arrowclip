@@ -5,14 +5,15 @@ import { ErrorMessage, useAction } from './ui'
 
 const desktop = new URLSearchParams(window.location.search).get('platform') === 'windows' ? 'PC' : 'Mac'
 
-type SignInMethods = { google: boolean; emailCode: boolean }
+type Provider = 'apple' | 'google'
+type SignInMethods = { apple?: boolean; google: boolean; emailCode: boolean }
 
-function googleCallbackError() {
+function callbackErrorMessage() {
   const query = new URLSearchParams(window.location.search)
   if (!query.has('authError')) return ''
   return query.get('error') === 'google_email_verification_required'
     ? 'Use a verified Gmail or Google Workspace account.'
-    : 'Google sign-in did not finish. Try again.'
+    : 'Sign-in did not finish. Try again.'
 }
 
 export function SignIn({ joining, deviceCode, onSignedIn }: {
@@ -20,14 +21,14 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
   deviceCode: string | null
   onSignedIn: (user: User) => void
 }) {
-  const google = useAction()
+  const social = useAction()
   const [billing, setBilling] = useState(false)
   const [methods, setMethods] = useState<SignInMethods>()
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [showEmail, setShowEmail] = useState(false)
-  const [redirecting, setRedirecting] = useState(false)
-  const [callbackError, setCallbackError] = useState(googleCallbackError)
+  const [redirecting, setRedirecting] = useState<Provider>()
+  const [callbackError, setCallbackError] = useState(callbackErrorMessage)
   const title = deviceCode !== null ? 'Sign In To Connect Your ' + desktop : joining ? 'Sign In To Join A Workspace' : 'Sign In To Arrowclip'
 
   useEffect(() => {
@@ -43,15 +44,16 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
 
   useEffect(() => {
     const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setRedirecting(false)
+      if (event.persisted) setRedirecting(undefined)
     }
     window.addEventListener('pageshow', onShow)
     return () => window.removeEventListener('pageshow', onShow)
   }, [])
 
-  function continueWithGoogle() {
+  function continueWith(provider: Provider) {
     setCallbackError('')
-    void google.run(async () => {
+    setRedirecting(provider)
+    void social.run(async () => {
       const callback = new URL(window.location.href)
       callback.searchParams.delete('authError')
       callback.searchParams.delete('error')
@@ -60,16 +62,16 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
       errorCallback.searchParams.set('authError', '1')
 
       const { url } = await post<{ url?: string }>('/auth/sign-in/social', {
-        provider: 'google',
+        provider,
         callbackURL: callback.href,
         errorCallbackURL: errorCallback.href,
         disableRedirect: true,
       })
-      if (!url) throw new Error('Could not open Google Sign In. Try again.')
+      if (!url) throw new Error('Could not open sign-in. Try again.')
       window.location.assign(url)
-      setRedirecting(true)
-    })
+    }, () => setRedirecting(undefined))
   }
+  const hasSocial = methods && (methods.apple || methods.google)
 
   return <main className="auth-panel stack" aria-labelledby="sign-in-title">
     <h1 id="sign-in-title">{title}</h1>
@@ -81,21 +83,25 @@ export function SignIn({ joining, deviceCode, onSignedIn }: {
         setAttempt(current => current + 1)
       }}>Try Again</button>
     </> : !methods ? <p className="muted" role="status">Loading sign-in options…</p> :
-      !methods.google && !methods.emailCode ? <>
+      !hasSocial && !methods.emailCode ? <>
         <ErrorMessage>Sign-in is unavailable right now. Try again later.</ErrorMessage>
         <a className="button" href="/">Back To Arrowclip</a>
       </> : <>
-        {methods.google && !showEmail && <>
-          <button className="button google-button" type="button" disabled={google.busy || redirecting} onClick={continueWithGoogle}>
+        {hasSocial && !showEmail && <>
+          {methods.apple && <button className="button apple-button" type="button" disabled={!!redirecting} onClick={() => continueWith('apple')}>
+            <svg width="15" height="18" viewBox="0 0 814 1000" fill="currentColor" aria-hidden="true"><path d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 202-1 3-21 72-69 142-43 62-88 124-156 124s-86-40-165-40c-77 0-104 41-167 41s-106-57-156-127C43 790 0 663 0 542c0-194 126-297 250-297 66 0 121 43 163 43 39 0 101-46 176-46 29 0 131 3 199 99zM554 159c31-37 53-88 53-139 0-7-1-14-2-20-50 2-110 34-146 76-28 32-55 83-55 135 0 8 1 16 2 18 3 1 8 1 13 1 45 0 102-30 135-71z" /></svg>
+            {redirecting === 'apple' ? 'Opening Apple…' : 'Continue With Apple'}
+          </button>}
+          {methods.google && <button className="button google-button" type="button" disabled={!!redirecting} onClick={() => continueWith('google')}>
             <img src={googleMark} width="18" height="18" alt="" />
-            {google.busy || redirecting ? 'Opening Google…' : 'Continue With Google'}
-          </button>
-          <ErrorMessage>{google.error || callbackError}</ErrorMessage>
+            {redirecting === 'google' ? 'Opening Google…' : 'Continue With Google'}
+          </button>}
+          <ErrorMessage>{social.error || callbackError}</ErrorMessage>
         </>}
-        {methods.emailCode && (showEmail || !methods.google ? <>
+        {methods.emailCode && (showEmail || !hasSocial ? <>
           <EmailSignIn onSignedIn={onSignedIn} autoFocus={showEmail} />
-          {methods.google && <button className="button quiet" type="button" onClick={() => setShowEmail(false)}>Other Sign-In Options</button>}
-        </> : <button className="button quiet" type="button" disabled={google.busy || redirecting}
+          {hasSocial && <button className="button quiet" type="button" onClick={() => setShowEmail(false)}>Other Sign-In Options</button>}
+        </> : <button className="button quiet" type="button" disabled={!!redirecting}
           onClick={() => setShowEmail(true)}>Use An Email Code</button>)}
       </>}
     <footer className="auth-legal"><a href="/privacy/">Privacy</a></footer>

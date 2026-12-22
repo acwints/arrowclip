@@ -54,6 +54,15 @@ async function maySendEmail(db, userId) {
   return Boolean(rowCount)
 }
 
+/** Revokes every link and schedules the recordings for deletion. */
+export async function closeWorkspace(db, id) {
+  await db.query(`update recordings set discarded_at = coalesce(discarded_at, now()),
+    share_token_hash = null, share_token_sealed = null where workspace_id = $1`, [id])
+  await db.query('delete from workspace_invites where workspace_id = $1', [id])
+  await db.query('delete from workspace_members where workspace_id = $1', [id])
+  await db.query('update workspaces set closed_at = now() where id = $1', [id])
+}
+
 const unavailable = () => error(400, 'This invitation has expired, was canceled, or belongs to another email address.')
 
 async function lookupInvitation(db, token, userId) {
@@ -96,7 +105,8 @@ export function workspaceRoutes(app, { pool, requireUser, billing, origin }) {
   app.post('/api/workspaces', requireUser, async c => {
     const user = c.get('user')
     const { name } = await body(c)
-    const first = user.name?.trim().split(/\s+/)[0] || user.email.split('@')[0].split(/[^\p{L}]+/u).find(Boolean)
+    const hidden = user.email.endsWith('@privaterelay.appleid.com')
+    const first = user.name?.trim().split(/\s+/)[0] || (hidden ? '' : user.email.split('@')[0]).split(/[^\p{L}]+/u).find(Boolean)
     const fallback = first ? `${first[0].toUpperCase()}${first.slice(1)}’s Workspace` : 'My Workspace'
     const label = name === undefined ? [...fallback].slice(0, 100).join('') : typeof name === 'string' ? name.trim() : ''
     if (!label || [...label].length > 100 || label.includes('\0')) {
@@ -277,11 +287,7 @@ export function workspaceRoutes(app, { pool, requireUser, billing, origin }) {
     await ownerAction(c, async (db, workspace) => {
       if (!workspace.can_close) throw error(409, 'End your subscription or finish the pending checkout before closing.')
       if (name !== workspace.name) throw error(400, 'Enter the workspace name exactly.')
-      await db.query(`update recordings set discarded_at = coalesce(discarded_at, now()),
-        share_token_hash = null, share_token_sealed = null where workspace_id = $1`, [workspace.id])
-      await db.query('delete from workspace_invites where workspace_id = $1', [workspace.id])
-      await db.query('delete from workspace_members where workspace_id = $1', [workspace.id])
-      await db.query('update workspaces set closed_at = now() where id = $1', [workspace.id])
+      await closeWorkspace(db, workspace.id)
     })
     return c.body(null, 204)
   })

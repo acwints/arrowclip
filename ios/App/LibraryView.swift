@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var picked: PhotosPickerItem?
     @State private var deleting: Clip?
+    @State private var showsAccount = false
     private let columns = [GridItem(.adaptive(minimum: 104), spacing: 10)]
 
     var body: some View {
@@ -29,7 +30,11 @@ struct LibraryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Account", systemImage: "person.crop.circle") { showsAccount = true }
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
                     PhotosPicker(selection: $picked, matching: .videos, preferredItemEncoding: .current) {
                         Label("Import from Photos", systemImage: "photo.badge.plus")
                     }
@@ -47,10 +52,12 @@ struct LibraryView: View {
                 } catch { studio.problem = error.localizedDescription }
             }
         }
+        .sheet(isPresented: $showsAccount) { AccountView() }
         .confirmationDialog("Delete This Video?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { clip in
-            Button("Delete Video", role: .destructive) { studio.delete(clip) }
+            DeleteButtons(clip: clip)
         }
+        .problemAlert(studio, isActive: !showsAccount)
     }
 
     private func show(_ clip: Clip) {
@@ -77,5 +84,28 @@ struct LibraryView: View {
             .accessibilityElement()
             .accessibilityLabel("Video from \(clip.info.createdAt.formatted(date: .abbreviated, time: .shortened)), \(clock(clip.length))")
             .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Deleting a video here leaves its link working unless the person turns that off too.
+struct DeleteButtons: View {
+    let clip: Clip
+    var done: () -> Void = {}
+    @Environment(Studio.self) private var studio
+
+    var body: some View {
+        if studio.hasLink(clip) {
+            Button("Delete Video And Link", role: .destructive) {
+                Task {
+                    await studio.deleteWithLink(clip)
+                    if !studio.clips.contains(where: { $0.id == clip.id }) { done() }
+                }
+            }
+            if studio.sharing.progress[clip.id] == nil {
+                Button("Delete Video Only", role: .destructive) { studio.delete(clip); done() }
+            }
+        } else {
+            Button("Delete Video", role: .destructive) { studio.delete(clip); done() }
+        }
     }
 }

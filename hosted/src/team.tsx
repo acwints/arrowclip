@@ -7,7 +7,24 @@ type Invite = { id: string; email: string; expires_at: string }
 type Invitations = { invites: Invite[]; emailEnabled: boolean; canTransfer: boolean; canClose: boolean }
 type Delivery = { email: string; url: string; sent: boolean }
 
-export function Team({ workspace, onChanged }: { workspace: Workspace; onChanged: () => void }) {
+function DeleteAccount({ email }: { email: string }) {
+  const action = useAction()
+  return <section className="stack">
+    <h2>Account</h2>
+    <button className="button danger start" type="button" disabled={action.busy} onClick={() => {
+      const typed = window.prompt('Deleting your account ends any subscription and deletes every workspace you own, with its recordings and links, for everyone in it. This cannot be undone. Enter your email to confirm.')
+      if (typed === null) return
+      void action.run(async () => {
+        if (typed.trim().toLowerCase() !== email.toLowerCase()) throw new Error('The email did not match. Nothing was deleted.')
+        await api('/account', { method: 'DELETE' })
+        window.location.assign('/')
+      })
+    }}>{action.busy ? 'Deleting Account…' : 'Delete Account'}</button>
+    <ErrorMessage>{action.error}</ErrorMessage>
+  </section>
+}
+
+export function Team({ workspace, email, onChanged }: { workspace: Workspace; email: string; onChanged: () => void }) {
   const [team, setTeam] = useState<(Invitations & { members: Member[] })>()
   const [delivery, setDelivery] = useState<Delivery>()
   const action = useAction()
@@ -49,6 +66,7 @@ export function Team({ workspace, onChanged }: { workspace: Workspace; onChanged
       change(() => post(`${scope}/leave`), false)
     }}>Leave Workspace</button>
     <ErrorMessage>{action.error}</ErrorMessage>
+    <DeleteAccount email={email} />
   </section>
 
   if (!team) return <section className="stack narrow">
@@ -147,5 +165,6 @@ export function Team({ workspace, onChanged }: { workspace: Workspace; onChanged
       if (name === null) return
       change(() => post(`${scope}/close`, { name }), false)
     }}>Close Workspace</button>}
+    <DeleteAccount email={email} />
   </section>
 }
