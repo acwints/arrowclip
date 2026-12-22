@@ -46,7 +46,7 @@ The local portable build is in `dist/Arrowclip-win32-x64`. The release signing w
 
 ### Install
 
-1. Download [Arrowclip 0.5.0 for Mac](https://github.com/acwints/arrowclip/releases/download/v0.5.0/Arrowclip-0.5.0.zip) and double-click the ZIP to extract the signed, notarized app.
+1. Download [Arrowclip 0.5.1 for Mac](https://github.com/acwints/arrowclip/releases/download/v0.5.1/Arrowclip-0.5.1.zip) and double-click the ZIP to extract the signed, notarized app.
 2. Drag `Arrowclip.app` into your `Applications` folder.
 3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar.
 

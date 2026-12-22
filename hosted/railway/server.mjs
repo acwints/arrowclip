@@ -23,7 +23,6 @@ async function migrate(pool) {
   try {
     await connection.query('begin')
     await connection.query("select pg_advisory_xact_lock(hashtext('arrowclip-schema-migrations'))")
-    await connection.query('alter table if exists chalk_migrations rename to arrowclip_migrations')
     await connection.query('create table if not exists arrowclip_migrations (name text primary key)')
     const { rows } = await connection.query('select name from arrowclip_migrations')
     const applied = new Set(rows.map(row => row.name))
