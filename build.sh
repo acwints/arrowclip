@@ -14,6 +14,7 @@ trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/Arrowclip.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/Arrowclip.icns "$APP/Contents/Resources/Arrowclip.icns"
+cp Resources/Assets.car "$APP/Contents/Resources/Assets.car"
 cp Resources/Presets/*.png "$APP/Contents/Resources/"
 cp -R Resources/Fonts "$APP/Contents/Resources/"
 cp .build/release/Arrowclip "$APP/Contents/MacOS/Arrowclip"

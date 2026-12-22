@@ -7,6 +7,7 @@
   <key>CFBundleDisplayName</key><string>Arrowclip</string>
   <key>CFBundleExecutable</key><string>Arrowclip</string>
   <key>CFBundleIconFile</key><string>Arrowclip</string>
+  <key>CFBundleIconName</key><string>Arrowclip</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.4.0</string>
   <key>CFBundleVersion</key><string>1</string>

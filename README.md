@@ -167,6 +167,8 @@ open ~/Applications/Arrowclip.app
 swift test                           # unit tests
 scripts/release.sh 0.3.0             # dist/Arrowclip-0.3.0.zip; see the script for Developer ID signing and notarization
 swift scripts/generate-icon.swift    # regenerates Resources/Arrowclip.icns
+xcrun actool Resources/Arrowclip.icon --compile Resources --app-icon Arrowclip --platform macosx \
+  --minimum-deployment-target 15.0 --output-partial-info-plist /tmp/icon.plist   # Resources/Assets.car (macOS 26 and later); then restore Arrowclip.icns
 ```
 
 Release candidates require explicit publication. For a Mac distribution ZIP, set `DEVELOPER_ID` and either `NOTARY_PROFILE` or `NOTARIZE_WITH_ASC=1` before running `scripts/release.sh`. The script validates the stapled ticket and Gatekeeper assessment before writing the checksum.
