@@ -1,5 +1,5 @@
 @preconcurrency import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import CoreImage
 
 /// Writes the captioned copy while the clean original is being recorded. Use only on the sample queue.

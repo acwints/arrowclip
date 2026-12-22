@@ -1,5 +1,5 @@
 @preconcurrency import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import Speech
 
 /// On-device captions for live samples or a finished file. Audio never leaves the phone.

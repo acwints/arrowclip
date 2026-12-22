@@ -1,6 +1,6 @@
 import AppKit
 import AVKit
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 import UniformTypeIdentifiers
 

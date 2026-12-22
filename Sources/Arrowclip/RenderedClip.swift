@@ -1,5 +1,5 @@
 import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import Foundation
 
 /// The version of a recording people paste and share: captions, background and trim applied.

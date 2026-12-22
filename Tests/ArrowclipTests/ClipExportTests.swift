@@ -1,6 +1,6 @@
 @testable import Arrowclip
 import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import ImageIO
 import XCTest
 

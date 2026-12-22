@@ -1,4 +1,4 @@
-import ChalkCore
+import ArrowclipCore
 import Foundation
 
 /// Hands out a viewing link right away and uploads the video behind it. Unfinished uploads resume at launch.

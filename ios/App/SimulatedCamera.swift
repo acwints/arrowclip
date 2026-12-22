@@ -1,6 +1,6 @@
 #if targetEnvironment(simulator)
 import AVFoundation
-import ChalkCore
+import ArrowclipCore
 
 /// The simulator has no camera. `-demoVideo <path>` plays a movie through the real recording path instead.
 final class SimulatedCamera: @unchecked Sendable {

@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 
 @MainActor

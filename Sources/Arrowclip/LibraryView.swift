@@ -1,7 +1,7 @@
 // Hallmark · app · Arrowclip Ink · Mac Library and recording detail
 // The web workspace's poster grid opens a full-width player, with editing in a trailing inspector.
 import AVKit
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 
 private typealias Theme = ArrowclipTheme

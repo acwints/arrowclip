@@ -3,16 +3,16 @@ import Foundation
 
 enum Paths {
     static let support = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/Chalk", isDirectory: true)
+        .appendingPathComponent("Library/Application Support/Arrowclip", isDirectory: true)
     static let config = support.appendingPathComponent("config.json")
-    static let log = support.appendingPathComponent("chalk.log")
+    static let log = support.appendingPathComponent("arrowclip.log")
 
     static func ensure() {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
     }
 }
 
-/// Settings, stored as JSON in `~/Library/Application Support/Chalk/config.json`.
+/// Settings, stored as JSON in `~/Library/Application Support/Arrowclip/config.json`.
 struct Config: Codable, Equatable {
     /// Show the webcam bubble in the bottom-right corner of recordings.
     var camera = true
@@ -63,7 +63,7 @@ struct Config: Codable, Equatable {
 }
 
 enum Log {
-    private static let queue = DispatchQueue(label: "chalk.log")
+    private static let queue = DispatchQueue(label: "arrowclip.log")
 
     static func write(_ message: String) {
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"

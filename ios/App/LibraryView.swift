@@ -1,4 +1,4 @@
-import ChalkCore
+import ArrowclipCore
 import PhotosUI
 import SwiftUI
 

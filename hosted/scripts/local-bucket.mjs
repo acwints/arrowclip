@@ -2,12 +2,12 @@ import { CreateBucketCommand, HeadBucketCommand, S3Client } from '@aws-sdk/clien
 import { setTimeout as delay } from 'node:timers/promises'
 
 const endpoint = 'http://127.0.0.1:55436'
-const Bucket = 'chalk-recordings'
+const Bucket = 'arrowclip-recordings'
 const storage = new S3Client({
   endpoint,
   region: 'us-east-1',
   forcePathStyle: true,
-  credentials: { accessKeyId: 'CHALKLOCAL', secretAccessKey: 'chalk-local-key' },
+  credentials: { accessKeyId: 'ARROWCLIPLOCAL', secretAccessKey: 'arrowclip-local-key' },
 })
 
 try {

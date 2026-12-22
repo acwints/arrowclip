@@ -4,7 +4,7 @@ import CoreGraphics
 import CoreImage
 import CoreMedia
 import Foundation
-import ChalkCore
+import ArrowclipCore
 import ScreenCaptureKit
 
 struct FinishedRecording: Sendable {
@@ -286,7 +286,7 @@ final class ScreenRecorder {
 /// Writes the video and picks keyframes. Mutable state is touched only on `sampleQueue`, except
 /// `annotationDirty` and `finished`, which are guarded by `stateLock`.
 final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    let sampleQueue = DispatchQueue(label: "chalk.recorder.samples", qos: .userInitiated)
+    let sampleQueue = DispatchQueue(label: "arrowclip.recorder.samples", qos: .userInitiated)
 
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput

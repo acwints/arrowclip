@@ -1,11 +1,11 @@
-import ChalkCore
+import ArrowclipCore
 import XCTest
 
 final class RecordingStoreTests: XCTestCase {
     private var root: URL!
 
     override func setUp() {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("chalk-tests-\(UUID().uuidString)")
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("arrowclip-tests-\(UUID().uuidString)")
     }
 
     override func tearDown() {

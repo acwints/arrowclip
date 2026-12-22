@@ -3,11 +3,11 @@ import pg from 'pg'
 import { localHarness } from './harness.mjs'
 
 const origin = 'http://127.0.0.1:55442'
-const database = 'postgresql://chalk:chalk-local@127.0.0.1:55432/chalk'
+const database = 'postgresql://arrowclip:arrowclip-local@127.0.0.1:55432/arrowclip'
 const mailpit = 'http://127.0.0.1:55434'
 assert.equal(process.env.DATABASE_URL, database, 'Team smoke test requires the local database.')
 Object.assign(process.env, {
-  PORT: new URL(origin).port, BETTER_AUTH_URL: origin, MAILPIT_URL: mailpit, CHALK_ALLOWED_EMAILS: '',
+  PORT: new URL(origin).port, BETTER_AUTH_URL: origin, MAILPIT_URL: mailpit, ARROWCLIP_ALLOWED_EMAILS: '',
   POLAR_ACCESS_TOKEN: 'local', POLAR_PRODUCT_ID: 'local', POLAR_WEBHOOK_SECRET: 'local', POLAR_LAUNCH_AT: '',
 })
 const { runId, request, post, expect, signIn } = localHarness({ app: origin })

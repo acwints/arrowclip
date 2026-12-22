@@ -1,6 +1,6 @@
 import AVFoundation
 import Combine
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 
 struct CreatorInspector: View {

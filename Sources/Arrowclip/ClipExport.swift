@@ -1,6 +1,6 @@
 import AVFoundation
 import Darwin
-import ChalkCore
+import ArrowclipCore
 import Foundation
 
 enum ClipExport {

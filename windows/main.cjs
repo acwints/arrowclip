@@ -2,7 +2,7 @@ const {
   app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut,
   ipcMain, Menu, nativeImage, screen, session, shell, Tray,
 } = require('electron');
-const { access, mkdir } = require('node:fs/promises');
+const { access, mkdir, rename } = require('node:fs/promises');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createRecording, savedRecording } = require('./recording-files.cjs');
@@ -46,6 +46,8 @@ function report(error) {
   notify(errorMessage(error));
 }
 
+const exists = path => access(path).then(() => true, () => false);
+
 async function copyFile(path) {
   await access(path);
   await clipboard.write([new ClipboardItem({ 'text/uri-list': pathToFileURL(path).href })]);
@@ -75,12 +77,12 @@ function updateTray() {
     {
       label: 'Undo Last Stroke',
       enabled: recording,
-      click: () => active?.window.webContents.send('chalk:undo'),
+      click: () => active?.window.webContents.send('arrowclip:undo'),
     },
     {
       label: 'Clear Drawing',
       enabled: recording,
-      click: () => active?.window.webContents.send('chalk:clear'),
+      click: () => active?.window.webContents.send('arrowclip:clear'),
     },
     { type: 'separator' },
     { label: 'Microphone', type: 'checkbox', checked: settings.microphone, enabled: !active,
@@ -98,7 +100,7 @@ function updateTray() {
       click: () => copyFile(latest.audio).catch(report) },
     { label: 'Open Recordings Folder', click: () => openRecordings().catch(report) },
     { type: 'separator' },
-    { label: 'Check for Updates…', click: () => shell.openExternal('https://github.com/acwints/chalk/releases/latest').catch(report) },
+    { label: 'Check for Updates…', click: () => shell.openExternal('https://github.com/acwints/arrowclip/releases/latest').catch(report) },
     { label: 'Quit Arrowclip', click: () => app.quit() },
   ]));
 }
@@ -113,7 +115,7 @@ function toggleDrawing() {
   if (active?.phase !== 'recording') return;
   active.drawing = !active.drawing;
   active.window.setIgnoreMouseEvents(!active.drawing);
-  active.window.webContents.send('chalk:drawing', active.drawing);
+  active.window.webContents.send('arrowclip:drawing', active.drawing);
   updateTray();
 }
 
@@ -123,8 +125,8 @@ function stopRecording(recording) {
   } else if (recording.phase === 'recording') {
     recording.phase = 'stopping';
     recording.window.setIgnoreMouseEvents(true);
-    recording.window.webContents.send('chalk:drawing', false);
-    recording.window.webContents.send('chalk:stop');
+    recording.window.webContents.send('arrowclip:drawing', false);
+    recording.window.webContents.send('arrowclip:stop');
     updateTray();
   }
 }
@@ -206,7 +208,7 @@ async function startRecording() {
     await overlay.loadFile(join(__dirname, 'overlay.html'));
     overlay.showInactive();
     const { missing } = await overlay.webContents.executeJavaScript(
-      'window.startChalk(' + JSON.stringify(settings) + ')', true,
+      'window.startArrowclip(' + JSON.stringify(settings) + ')', true,
     );
     if (recording.finishing) return;
     recording.missing = missing;
@@ -225,33 +227,38 @@ function recordingFor(event) {
   return active;
 }
 
-ipcMain.handle('chalk:begin', async (event, formats) => {
+ipcMain.handle('arrowclip:begin', async (event, formats) => {
   const recording = recordingFor(event);
   if (recording.files || recording.phase !== 'starting') throw new Error('A recording already exists.');
   recording.files = createRecording(root, formats);
   await recording.files;
 });
-ipcMain.handle('chalk:append', async (event, kind, bytes) => {
+ipcMain.handle('arrowclip:append', async (event, kind, bytes) => {
   const files = await recordingFor(event).files;
   if (!files) throw new Error('Recording files were not opened.');
   await files.append(kind, bytes);
 });
-ipcMain.handle('chalk:finish', event => {
+ipcMain.handle('arrowclip:finish', event => {
   const recording = recordingFor(event);
   if (recording.phase !== 'stopping') throw new Error('Recording has not stopped.');
   return finish(recording);
 });
-ipcMain.on('chalk:stop', event => {
+ipcMain.on('arrowclip:stop', event => {
   if (event.sender === active?.window.webContents && !active.finishing) stopRecording(active);
 });
-ipcMain.on('chalk:fail', (event, message) => {
+ipcMain.on('arrowclip:fail', (event, message) => {
   if (event.sender === active?.window.webContents && typeof message === 'string') {
     void finish(active, new Error(message.slice(0, 500)));
   }
 });
 
 async function setup() {
-  root = join(app.getPath('videos'), 'Chalk');
+  root = join(app.getPath('videos'), 'Arrowclip');
+  // Versions up to 0.3.7 saved recordings in this folder.
+  const earlier = join(app.getPath('videos'), 'Chalk');
+  if (!await exists(root) && await exists(earlier)) {
+    await rename(earlier, root).catch(() => { root = earlier; });
+  }
   latest = await savedRecording(root).catch(error => { report(error); return null; });
   const ownsWindow = contents => Boolean(active && contents === active.window.webContents);
   const capturePermissions = new Set(['media', 'display-capture']);
@@ -289,9 +296,8 @@ async function setup() {
 }
 
 if (app.requestSingleInstanceLock()) {
-  // Electron uses this name to locate existing local data.
-  app.setName('Chalk');
-  app.setAppUserModelId('io.github.acwints.chalk');
+  app.setName('Arrowclip');
+  app.setAppUserModelId('com.winteradvisory.arrowclip.windows');
   app.on('window-all-closed', () => {});
   app.on('before-quit', event => {
     if (!active) return;

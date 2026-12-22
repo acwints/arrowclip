@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import pg from 'pg'
 
 const origin = 'http://127.0.0.1:55440'
-const database = 'postgresql://chalk:chalk-local@127.0.0.1:55432/chalk'
+const database = 'postgresql://arrowclip:arrowclip-local@127.0.0.1:55432/arrowclip'
 const clientId = 'arrowclip-local.apps.googleusercontent.com'
 const run = randomUUID()
 const pilot = `pilot-${run}@gmail.com`
@@ -18,10 +18,10 @@ Object.assign(process.env, {
   BETTER_AUTH_URL: origin,
   GOOGLE_CLIENT_ID: clientId,
   GOOGLE_CLIENT_SECRET: 'arrowclip-local-auth-smoke',
-  CHALK_ALLOWED_EMAILS: pilot,
+  ARROWCLIP_ALLOWED_EMAILS: pilot,
   MAILPIT_URL: '',
   RESEND_API_KEY: '',
-  CHALK_FROM_EMAIL: '',
+  ARROWCLIP_FROM_EMAIL: '',
 })
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })

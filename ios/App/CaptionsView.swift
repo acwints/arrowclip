@@ -1,4 +1,4 @@
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 
 struct CaptionsView: View {

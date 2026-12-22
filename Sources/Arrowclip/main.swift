@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import ChalkCore
+import ArrowclipCore
 import ServiceManagement
 
 @MainActor
@@ -359,6 +359,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 MainActor.assumeIsolated {
+    EarlierVersion.adopt()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

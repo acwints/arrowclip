@@ -1,5 +1,5 @@
 @preconcurrency import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import Observation
 import UIKit
 

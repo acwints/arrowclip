@@ -1,4 +1,4 @@
-const api = process.env.CHALK_API_ORIGIN ? new URL(process.env.CHALK_API_ORIGIN) : null
+const api = process.env.ARROWCLIP_API_ORIGIN ? new URL(process.env.ARROWCLIP_API_ORIGIN) : null
 const workspaceHeaders = [
   { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
   { key: 'Referrer-Policy', value: 'no-referrer' },
@@ -7,7 +7,7 @@ const workspaceHeaders = [
 const previewAgents = 'Slackbot|Twitterbot|facebookexternalhit|LinkedInBot|Discordbot|WhatsApp|TelegramBot|Applebot|Googlebot|bingbot|SkypeUriPreview|Iframely|redditbot|Embedly'
 
 if (api && api.protocol !== 'https:') {
-  throw new Error('CHALK_API_ORIGIN must be an HTTPS origin.')
+  throw new Error('ARROWCLIP_API_ORIGIN must be an HTTPS origin.')
 }
 
 export const config = {

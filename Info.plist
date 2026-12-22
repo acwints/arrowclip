@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>io.github.acwints.chalk</string>
+  <key>CFBundleIdentifier</key><string>com.winteradvisory.arrowclip.mac</string>
   <key>CFBundleName</key><string>Arrowclip</string>
   <key>CFBundleDisplayName</key><string>Arrowclip</string>
   <key>CFBundleExecutable</key><string>Arrowclip</string>

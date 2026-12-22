@@ -36,7 +36,7 @@ if [[ -z "${SIGN_IDENTITY:-}" ]]; then
   SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/{print $2; exit}' || true)
 fi
 if [[ "${SIGN_IDENTITY:-}" == "Developer ID Application:"* ]]; then
-  codesign --force --timestamp --options runtime --entitlements Chalk.entitlements --sign "$SIGN_IDENTITY" "$APP"
+  codesign --force --timestamp --options runtime --entitlements Arrowclip.entitlements --sign "$SIGN_IDENTITY" "$APP"
 else
   codesign --force --sign "${SIGN_IDENTITY:--}" "$APP"
 fi

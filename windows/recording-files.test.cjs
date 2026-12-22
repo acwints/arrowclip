@@ -6,7 +6,7 @@ const { test } = require('node:test');
 const { createRecording, savedRecording } = require('./recording-files.cjs');
 
 async function temporaryRoot(t) {
-  const root = await mkdtemp(join(tmpdir(), 'chalk-recording-'));
+  const root = await mkdtemp(join(tmpdir(), 'arrowclip-recording-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }

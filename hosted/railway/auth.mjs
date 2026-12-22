@@ -9,7 +9,7 @@ export function createAuth(pool, origin) {
   const secret = process.env.BETTER_AUTH_SECRET
   if (!secret || secret.length < 32) throw new Error('BETTER_AUTH_SECRET must be at least 32 characters.')
 
-  const allowed = new Set((process.env.CHALK_ALLOWED_EMAILS ?? '').split(',')
+  const allowed = new Set((process.env.ARROWCLIP_ALLOWED_EMAILS ?? '').split(',')
     .map(email => email.trim().toLowerCase()).filter(Boolean))
   const allowedEmail = email => typeof email === 'string' && (allowed.size === 0 || allowed.has(email.toLowerCase()))
   const sendEmail = createMailer(origin)
@@ -27,7 +27,7 @@ export function createAuth(pool, origin) {
     secret,
     database: pool,
     advanced: {
-      cookiePrefix: 'chalk',
+      cookiePrefix: 'arrowclip',
       useSecureCookies: origin.protocol === 'https:',
       ipAddress: { ipAddressHeaders: ['x-real-ip'] },
     },

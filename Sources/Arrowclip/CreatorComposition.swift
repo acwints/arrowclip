@@ -10,7 +10,7 @@ private typealias PlatformColor = UIColor
 private typealias DrawingOptions = NSStringDrawingOptions
 #endif
 @preconcurrency import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import CoreImage
 
 /// AVPlayer and AVAssetExportSession use the same source-time compositor, even for trimmed ranges.

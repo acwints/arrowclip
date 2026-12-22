@@ -7,20 +7,20 @@ const { app, BrowserWindow, clipboard, ClipboardItem, ipcMain } = require('elect
 const { createRecording } = require('./recording-files.cjs');
 
 async function smoke() {
-  const root = await mkdtemp(join(tmpdir(), 'chalk-smoke-'));
+  const root = await mkdtemp(join(tmpdir(), 'arrowclip-smoke-'));
   const overlay = new BrowserWindow({
     show: false,
     webPreferences: { preload: join(__dirname, 'preload.cjs'), backgroundThrottling: false },
   });
   let files;
   const saved = new Promise((resolve, reject) => {
-    ipcMain.handle('chalk:begin', async (_, formats) => { files = await createRecording(root, formats); });
-    ipcMain.handle('chalk:append', (_, kind, data) => files.append(kind, data));
-    ipcMain.handle('chalk:finish', async () => {
+    ipcMain.handle('arrowclip:begin', async (_, formats) => { files = await createRecording(root, formats); });
+    ipcMain.handle('arrowclip:append', (_, kind, data) => files.append(kind, data));
+    ipcMain.handle('arrowclip:finish', async () => {
       try { resolve(await files.close(true)); } catch (error) { reject(error); }
     });
-    ipcMain.once('chalk:fail', (_, message) => reject(new Error(message)));
-    ipcMain.once('chalk:stop', () => overlay.webContents.send('chalk:stop'));
+    ipcMain.once('arrowclip:fail', (_, message) => reject(new Error(message)));
+    ipcMain.once('arrowclip:stop', () => overlay.webContents.send('arrowclip:stop'));
   });
   saved.catch(() => {});
   try {
@@ -54,12 +54,12 @@ async function smoke() {
           await audio.resume();
           return stream.stream;
         };
-        return window.startChalk({ microphone: true, webcam: true });
+        return window.startArrowclip({ microphone: true, webcam: true });
       })()
     `, true);
     assert.deepEqual(result.missing, []);
     await new Promise(resolve => setTimeout(resolve, 1600));
-    overlay.webContents.send('chalk:stop');
+    overlay.webContents.send('arrowclip:stop');
     const output = await saved;
     const [video, audio] = await Promise.all([readFile(output.video), readFile(output.audio)]);
     for (const [name, bytes] of [[output.video, video], [output.audio, audio]]) {

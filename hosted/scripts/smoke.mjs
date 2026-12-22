@@ -7,8 +7,8 @@ import pg from 'pg'
 import { bucket, localHarness } from './harness.mjs'
 
 const app = 'http://127.0.0.1:5173'
-const api = process.env.CHALK_SMOKE_API_URL || 'http://127.0.0.1:55439'
-const db = new pg.Pool({ connectionString: 'postgresql://chalk:chalk-local@127.0.0.1:55432/chalk' })
+const api = process.env.ARROWCLIP_SMOKE_API_URL || 'http://127.0.0.1:55439'
+const db = new pg.Pool({ connectionString: 'postgresql://arrowclip:arrowclip-local@127.0.0.1:55432/arrowclip' })
 const mib = 1024 * 1024
 assert.ok(api === app || api === 'http://127.0.0.1:55439', 'Smoke tests require the local Arrowclip API or Vite proxy.')
 const { runId, request, client, post, expect, signIn } = localHarness({ app, api })

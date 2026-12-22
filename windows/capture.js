@@ -47,16 +47,16 @@ ink.addEventListener('pointermove', event => {
   if (stroke && ink.hasPointerCapture(event.pointerId)) extendStroke(event);
 });
 ink.addEventListener('lostpointercapture', () => { stroke = null; });
-window.chalk.onDrawing(enabled => {
+window.arrowclip.onDrawing(enabled => {
   stroke = null;
   document.body.classList.toggle('drawing', enabled);
 });
-window.chalk.onUndo(() => {
+window.arrowclip.onUndo(() => {
   stroke = null;
   strokes.pop();
   paintInk();
 });
-window.chalk.onClear(() => {
+window.arrowclip.onClear(() => {
   stroke = null;
   strokes.length = 0;
   paintInk();
@@ -75,13 +75,13 @@ function writeTrack(stream, kind, mimeType, options = {}) {
     recorder.addEventListener('dataavailable', ({ data }) => {
       if (data.size) {
         writes = writes.then(async () => {
-          await window.chalk.append(kind, new Uint8Array(await data.arrayBuffer()));
+          await window.arrowclip.append(kind, new Uint8Array(await data.arrayBuffer()));
         });
-        writes.catch(() => window.chalk.stop());
+        writes.catch(() => window.arrowclip.stop());
       }
     });
     recorder.addEventListener('error', event => {
-      window.chalk.stop();
+      window.arrowclip.stop();
       writes.then(() => reject(event.error), reject);
     }, { once: true });
     recorder.addEventListener('stop', () => writes.then(resolve, reject), { once: true });
@@ -107,7 +107,7 @@ function drawCamera(context, width, height) {
   context.restore();
 }
 
-window.startChalk = async ({ microphone, webcam }) => {
+window.startArrowclip = async ({ microphone, webcam }) => {
   const streams = [];
   const tracks = [];
   let paintFrame;
@@ -125,7 +125,7 @@ window.startChalk = async ({ microphone, webcam }) => {
     });
     streams.push(desktop);
     const sourceTrack = desktop.getVideoTracks()[0];
-    sourceTrack.addEventListener('ended', () => window.chalk.stop(), { once: true });
+    sourceTrack.addEventListener('ended', () => window.arrowclip.stop(), { once: true });
 
     const video = document.createElement('video');
     video.muted = true;
@@ -184,22 +184,22 @@ window.startChalk = async ({ microphone, webcam }) => {
 
     tracks.push(writeTrack(composited, 'video', videoMime, { videoBitsPerSecond: 6_000_000 }));
     if (mic) tracks.push(writeTrack(mic, 'audio', audioMime));
-    await window.chalk.begin({ video: videoName, audio: audioName });
-    window.chalk.onStop(async () => {
+    await window.arrowclip.begin({ video: videoName, audio: audioName });
+    window.arrowclip.onStop(async () => {
       try {
         for (const { recorder } of tracks) {
           if (recorder.state !== 'inactive') recorder.stop();
         }
         await Promise.all(tracks.map(track => track.finished));
-        await window.chalk.finish();
+        await window.arrowclip.finish();
       } catch (error) {
-        window.chalk.fail(error.message);
+        window.arrowclip.fail(error.message);
       } finally {
         stopStreams();
       }
     });
     for (const { recorder } of tracks) recorder.start(1000);
-    if (sourceTrack.readyState === 'ended') window.chalk.stop();
+    if (sourceTrack.readyState === 'ended') window.arrowclip.stop();
     return { missing };
   } catch (error) {
     stopStreams();

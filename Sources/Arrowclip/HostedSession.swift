@@ -7,7 +7,7 @@ enum HostedSession {
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "io.github.acwints.chalk.hosted",
+            kSecAttrService as String: "com.winteradvisory.arrowclip.mac.hosted",
             kSecAttrAccount as String: "arrowclip.com",
         ]
     }

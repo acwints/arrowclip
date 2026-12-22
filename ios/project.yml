@@ -15,11 +15,11 @@ settings:
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
 targets:
   # Caption, edit and storage code shared with the Mac app.
-  ChalkCore:
+  ArrowclipCore:
     type: framework.static
     platform: iOS
     sources:
-      - path: ../Sources/ChalkCore
+      - path: ../Sources/ArrowclipCore
         includes: [Creator.swift, CaptionText.swift, CapturePlan.swift, RecordingStore.swift]
     settings:
       base:
@@ -31,13 +31,13 @@ targets:
     sources:
       - path: App
       - path: Shared
-      - path: ../Sources/Chalk
+      - path: ../Sources/Arrowclip
         name: MacShared
         includes: [CreatorComposition.swift, RenderedClip.swift, ClipExport.swift, MovieWriter.swift]
       - path: ../Resources/Fonts
         includes: ["*.ttf"]
     dependencies:
-      - target: ChalkCore
+      - target: ArrowclipCore
       - target: ArrowclipBroadcast
     info:
       path: App/Info.plist
@@ -93,7 +93,7 @@ targets:
     sources: [Tests]
     dependencies:
       - target: Arrowclip
-      - target: ChalkCore
+      - target: ArrowclipCore
         link: false
     settings:
       base:

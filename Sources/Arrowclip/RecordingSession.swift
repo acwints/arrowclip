@@ -1,7 +1,7 @@
 import AVFoundation
 import AppKit
 import CoreGraphics
-import ChalkCore
+import ArrowclipCore
 import SwiftUI
 
 /// One recording at a time: a click-through drawing canvas over the display, a HUD pill (left out of the

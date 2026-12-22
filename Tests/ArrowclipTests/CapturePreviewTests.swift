@@ -1,5 +1,5 @@
 import AppKit
-import ChalkCore
+import ArrowclipCore
 import XCTest
 @testable import Arrowclip
 

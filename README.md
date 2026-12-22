@@ -10,11 +10,11 @@ The optional hosted beta provides a private workspace library, browser playback,
 
 ## Windows
 
-Requires Windows 11 on a 64-bit Intel or AMD PC. Download [Arrowclip 0.3.7 for Windows](https://github.com/acwints/chalk/releases/download/v0.3.7/Arrowclip-0.3.7-windows-x64.zip), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
+Requires Windows 11 on a 64-bit Intel or AMD PC. Download [Arrowclip 0.3.7 for Windows](https://github.com/acwints/arrowclip/releases/download/v0.3.7/Arrowclip-0.3.7-windows-x64.zip), extract the whole ZIP, and open `Arrowclip.exe` inside `Arrowclip-win32-x64`. The Arrowclip icon appears in the system tray. Windows may show a SmartScreen warning because the executable is unsigned.
 
 - Use **Start Recording** or `Alt+Shift+A` to record the display under the pointer. The tray menu has microphone and webcam toggles.
 - Use **Draw on Screen** or `Alt+Shift+D` while recording, then click and drag to draw. Use the same shortcut to return to the normal pointer. Undo and clear are in the tray menu.
-- When you stop, Arrowclip saves the video in `Videos/Chalk` and copies the file to your clipboard. Choose **Copy Last Audio** to paste the separate mic track as an attachment in apps that accept pasted files. Use **Open Recordings Folder** to find both files.
+- When you stop, Arrowclip saves the video in your Videos folder and copies the file to your clipboard. Choose **Copy Last Audio** to paste the separate mic track as an attachment in apps that accept pasted files. Use **Open Recordings Folder** to find both files.
 - Recordings stay on your PC. Arrowclip saves MP4 video and M4A audio when those encoders are available, with WebM as a fallback. Live captions, transcripts, and webcam effects are macOS features.
 
 ### Build from source on Windows
@@ -46,7 +46,7 @@ The local portable build is in `dist/Arrowclip-win32-x64`. The release signing w
 
 ### Install
 
-1. Download [Arrowclip 0.5.0 for Mac](https://github.com/acwints/chalk/releases/download/v0.5.0/Arrowclip-0.5.0.zip) and double-click the ZIP to extract the signed, notarized app.
+1. Download [Arrowclip 0.5.0 for Mac](https://github.com/acwints/arrowclip/releases/download/v0.5.0/Arrowclip-0.5.0.zip) and double-click the ZIP to extract the signed, notarized app.
 2. Drag `Arrowclip.app` into your `Applications` folder.
 3. Open Arrowclip from `Applications`, then look for the arrow icon in the menu bar.
 
@@ -70,7 +70,7 @@ Quit the old app, replace it in `Applications` with `Arrowclip.app`, and open Ar
 
 ### Uninstall
 
-Quit Arrowclip, delete `/Applications/Arrowclip.app`, and delete `~/Library/Application Support/Chalk` to remove recordings and settings. Remove Arrowclip from **System Settings → Privacy & Security** under Screen Recording, Microphone and Camera.
+Quit Arrowclip, delete `/Applications/Arrowclip.app`, and delete `~/Library/Application Support/Arrowclip` to remove recordings and settings. Remove Arrowclip from **System Settings → Privacy & Security** under Screen Recording, Microphone and Camera.
 
 ## Shortcuts
 
@@ -123,7 +123,7 @@ Recording and transcription run locally. If your language has no on-device speec
 
 ## Recordings
 
-Each recording is saved to `~/Library/Application Support/Chalk/Recordings/<yyyyMMdd-HHmmss>/`:
+Each recording is saved to `~/Library/Application Support/Arrowclip/Recordings/<yyyyMMdd-HHmmss>/`:
 
 | File | Contents |
 |---|---|
@@ -140,7 +140,7 @@ Arrowclip retains the 20 most recent recordings eligible for cleanup, plus recor
 
 Menu bar → **Settings…**. **Camera → Preset → Use WON.ai** turns on the black background with the WON.ai logo in one click; **Logo → Choose…** uses your own image instead.
 
-Settings are stored in `~/Library/Application Support/Chalk/config.json`:
+Settings are stored in `~/Library/Application Support/Arrowclip/config.json`:
 
 | Key | Default | Effect |
 |---|---|---|
@@ -155,8 +155,8 @@ Settings are stored in `~/Library/Application Support/Chalk/config.json`:
 Requires Xcode 16 or later; Xcode 26 to build the macOS 26 caption path.
 
 ```sh
-git clone https://github.com/acwints/chalk.git
-cd chalk
+git clone https://github.com/acwints/arrowclip.git
+cd arrowclip
 ./build.sh                 # builds, signs, installs to ~/Applications/Arrowclip.app
 open ~/Applications/Arrowclip.app
 ```

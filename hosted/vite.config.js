@@ -15,7 +15,7 @@ const viewingLinks = {
 export default defineConfig(({ mode }) => ({
   plugins: [viewingLinks],
   server: {
-    proxy: { '/api': loadEnv(mode, process.cwd(), 'CHALK_').CHALK_LOCAL_API_ORIGIN || 'http://127.0.0.1:55439' },
+    proxy: { '/api': loadEnv(mode, process.cwd(), 'ARROWCLIP_').ARROWCLIP_LOCAL_API_ORIGIN || 'http://127.0.0.1:55439' },
   },
   build: {
     rolldownOptions: {

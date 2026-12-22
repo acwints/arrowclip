@@ -78,7 +78,7 @@ public struct RecordingStore: Sendable {
         URL.applicationSupportDirectory.appendingPathComponent("Recordings", isDirectory: true)
         #else
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Chalk/Recordings", isDirectory: true)
+            .appendingPathComponent("Library/Application Support/Arrowclip/Recordings", isDirectory: true)
         #endif
     }
 

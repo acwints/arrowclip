@@ -298,7 +298,7 @@ actor HostedShareAPI {
     }
 
     static func signedSession(cookie: String, origin: URL) -> String? {
-        let name = origin.scheme == "https" ? "__Secure-chalk.session_token" : "chalk.session_token"
+        let name = origin.scheme == "https" ? "__Secure-arrowclip.session_token" : "arrowclip.session_token"
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": cookie], for: origin)
         guard let value = cookies.first(where: { $0.name == name })?.value.removingPercentEncoding,
               value.split(separator: ".").count == 2, !value.contains(where: { $0.isWhitespace || $0.isNewline })

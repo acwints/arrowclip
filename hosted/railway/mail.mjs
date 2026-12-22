@@ -1,7 +1,7 @@
 // Local sign-in and invitation tests use Mailpit. Hosted delivery uses the verified Resend sender.
 export function createMailer(origin) {
   const mailpit = origin.protocol === 'http:' && process.env.MAILPIT_URL
-  const from = process.env.CHALK_FROM_EMAIL?.trim()
+  const from = process.env.ARROWCLIP_FROM_EMAIL?.trim()
   const key = process.env.RESEND_API_KEY?.trim()
   if (!mailpit && !(from && key)) return null
 

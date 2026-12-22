@@ -22,14 +22,15 @@ async function migrate(pool) {
   const connection = await pool.connect()
   try {
     await connection.query('begin')
-    await connection.query("select pg_advisory_xact_lock(hashtext('chalk-schema-migrations'))")
-    await connection.query('create table if not exists chalk_migrations (name text primary key)')
-    const { rows } = await connection.query('select name from chalk_migrations')
+    await connection.query("select pg_advisory_xact_lock(hashtext('arrowclip-schema-migrations'))")
+    await connection.query('alter table if exists chalk_migrations rename to arrowclip_migrations')
+    await connection.query('create table if not exists arrowclip_migrations (name text primary key)')
+    const { rows } = await connection.query('select name from arrowclip_migrations')
     const applied = new Set(rows.map(row => row.name))
     for (const file of files) {
       if (applied.has(file)) continue
       await connection.query(await readFile(new URL(file, directory), 'utf8'))
-      await connection.query('insert into chalk_migrations (name) values ($1)', [file])
+      await connection.query('insert into arrowclip_migrations (name) values ($1)', [file])
     }
     await connection.query('commit')
   } catch (error) {
@@ -111,8 +112,8 @@ function createApp({ pool, storage, origin, billing }) {
   return app
 }
 
-const mode = process.env.CHALK_SERVICE_MODE || 'api'
-if (mode !== 'api' && mode !== 'cleanup') throw new Error('Invalid CHALK_SERVICE_MODE.')
+const mode = process.env.ARROWCLIP_SERVICE_MODE || 'api'
+if (mode !== 'api' && mode !== 'cleanup') throw new Error('Invalid ARROWCLIP_SERVICE_MODE.')
 const pool = new pg.Pool({ connectionString: required('DATABASE_URL'), connectionTimeoutMillis: 5_000 })
 pool.on('error', () => console.error('Arrowclip database connection closed unexpectedly'))
 const storage = {

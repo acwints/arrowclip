@@ -25,7 +25,7 @@ ditto --norsrc build/Arrowclip.app "$APP"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 
 if [[ -n "${DEVELOPER_ID:-}" ]]; then
-  codesign --force --timestamp --options runtime --entitlements Chalk.entitlements --sign "$DEVELOPER_ID" "$APP"
+  codesign --force --timestamp --options runtime --entitlements Arrowclip.entitlements --sign "$DEVELOPER_ID" "$APP"
 else
   codesign --force --sign - "$APP"
 fi

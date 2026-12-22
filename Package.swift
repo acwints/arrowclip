@@ -5,9 +5,9 @@ let package = Package(
     name: "Arrowclip",
     platforms: [.macOS("15.0")],
     targets: [
-        .target(name: "ChalkCore", path: "Sources/ChalkCore"),
-        .executableTarget(name: "Arrowclip", dependencies: ["ChalkCore"], path: "Sources/Chalk"),
-        .testTarget(name: "ChalkCoreTests", dependencies: ["ChalkCore"], path: "Tests/ChalkCoreTests"),
+        .target(name: "ArrowclipCore", path: "Sources/ArrowclipCore"),
+        .executableTarget(name: "Arrowclip", dependencies: ["ArrowclipCore"], path: "Sources/Arrowclip"),
+        .testTarget(name: "ArrowclipCoreTests", dependencies: ["ArrowclipCore"], path: "Tests/ArrowclipCoreTests"),
         .testTarget(name: "ArrowclipTests", dependencies: ["Arrowclip"], path: "Tests/ArrowclipTests"),
     ]
 )

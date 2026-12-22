@@ -1,7 +1,7 @@
 @preconcurrency import AVFoundation
 import Foundation
 import Speech
-import ChalkCore
+import ArrowclipCore
 
 /// On-device streaming microphone transcription: macOS 26+ `SpeechAnalyzer` / `SpeechTranscriber`, falling back
 /// to on-device `SFSpeechRecognizer` on macOS 15.
@@ -133,20 +133,20 @@ final class LiveTranscriber {
 
     private func runSFSpeechRecognizer() async throws {
         guard await Self.requestSpeechRecognitionAccess() else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 10, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 10, userInfo: [
                 NSLocalizedDescriptionKey: "Grant Speech Recognition access to Arrowclip in System Settings"
             ])
         }
         guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.isAvailable else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 11, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 11, userInfo: [
                 NSLocalizedDescriptionKey: "SFSpeechRecognizer is unavailable"
             ])
         }
 
         // Audio never leaves the Mac: without on-device support there are no captions.
         guard recognizer.supportsOnDeviceRecognition else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 12, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 12, userInfo: [
                 NSLocalizedDescriptionKey: "On-device speech recognition is not available for this language"
             ])
         }
@@ -159,7 +159,7 @@ final class LiveTranscriber {
         let inputNode = audioEngine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 4, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "No active microphone input format"
             ])
         }
@@ -247,7 +247,7 @@ final class LiveTranscriber {
     @available(macOS 26, *)
     private func runSpeechAnalyzer() async throws {
         guard SpeechTranscriber.isAvailable else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 1, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "On-device SpeechTranscriber is unavailable on this Mac"
             ])
         }
@@ -262,7 +262,7 @@ final class LiveTranscriber {
         } else if let first = supported.first {
             locale = first
         } else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 2, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 2, userInfo: [
                 NSLocalizedDescriptionKey: "No supported on-device speech locale found"
             ])
         }
@@ -280,7 +280,7 @@ final class LiveTranscriber {
                 Log.write("captions: downloading on-device speech model for \(locale.identifier)")
                 try await installRequest.downloadAndInstall()
             } else {
-                throw NSError(domain: "Chalk.LiveTranscriber", code: 3, userInfo: [
+                throw NSError(domain: "Arrowclip.LiveTranscriber", code: 3, userInfo: [
                     NSLocalizedDescriptionKey: "On-device speech model for \(locale.identifier) is not installed"
                 ])
             }
@@ -290,7 +290,7 @@ final class LiveTranscriber {
         let inputNode = audioEngine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw NSError(domain: "Chalk.LiveTranscriber", code: 4, userInfo: [
+            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 4, userInfo: [
                 NSLocalizedDescriptionKey: "No active microphone input format"
             ])
         }

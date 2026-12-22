@@ -90,10 +90,10 @@ final class HostedShareTests: XCTestCase {
 
     func testOnlySignedSessionCookieCanRestoreEmailLogin() {
         let origin = HostedShareAPI.origin
-        let signed = "__Secure-chalk.session_token=abc.sig%2B%2F%3D; Path=/; Secure; HttpOnly; SameSite=Lax"
+        let signed = "__Secure-arrowclip.session_token=abc.sig%2B%2F%3D; Path=/; Secure; HttpOnly; SameSite=Lax"
         XCTAssertEqual(HostedShareAPI.signedSession(cookie: signed, origin: origin), "abc.sig+/=")
-        XCTAssertNil(HostedShareAPI.signedSession(cookie: "chalk.session_token=abc.def", origin: origin))
-        XCTAssertNil(HostedShareAPI.signedSession(cookie: "__Secure-chalk.session_token=abc; Secure", origin: origin))
+        XCTAssertNil(HostedShareAPI.signedSession(cookie: "arrowclip.session_token=abc.def", origin: origin))
+        XCTAssertNil(HostedShareAPI.signedSession(cookie: "__Secure-arrowclip.session_token=abc; Secure", origin: origin))
     }
 
     func testReleaseCheckAcceptsStableVersionTagsOnly() {

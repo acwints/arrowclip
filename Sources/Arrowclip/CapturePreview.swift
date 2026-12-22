@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import ChalkCore
+import ArrowclipCore
 
 /// A local framing guide and live countdown that comes down before ScreenCaptureKit starts.
 @MainActor

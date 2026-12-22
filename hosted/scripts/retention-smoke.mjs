@@ -4,7 +4,7 @@ import pg from 'pg'
 import { createBilling } from '../railway/billing.mjs'
 import { expireRecordings } from '../railway/recordings.mjs'
 
-const database = 'postgresql://chalk:chalk-local@127.0.0.1:55432/chalk'
+const database = 'postgresql://arrowclip:arrowclip-local@127.0.0.1:55432/arrowclip'
 assert.equal(process.env.DATABASE_URL, database)
 const pool = new pg.Pool({ connectionString: database, max: 1 })
 const origin = new URL('https://test.example')

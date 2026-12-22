@@ -3,7 +3,7 @@
 ## Scrawl
 - Source: https://github.com/kitlangton/scrawl
 - License: MIT (Copyright (c) 2026 Kit Langton), see `Vendor/Scrawl/LICENSE`
-- Adapted: `Sources/ChalkCore/SceneDiff.swift`, `Sources/Chalk/LiveTranscriber.swift` (details in `Vendor/Scrawl/NOTICE.md`)
+- Adapted: `Sources/ArrowclipCore/SceneDiff.swift`, `Sources/Arrowclip/LiveTranscriber.swift` (details in `Vendor/Scrawl/NOTICE.md`)
 
 ## Prefill
 Arrowclip's recorder, drawing overlay, webcam bubble and captions started as part of Prefill, by the same author, under the MIT License.

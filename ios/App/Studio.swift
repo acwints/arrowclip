@@ -1,5 +1,5 @@
 import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import Observation
 import Photos
 import SwiftUI

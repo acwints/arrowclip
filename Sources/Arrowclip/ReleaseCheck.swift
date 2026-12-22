@@ -17,7 +17,7 @@ enum ReleaseCheck {
     @MainActor
     static func check() async {
         let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let endpoint = URL(string: "https://api.github.com/repos/acwints/chalk/releases/latest")!
+        let endpoint = URL(string: "https://api.github.com/repos/acwints/arrowclip/releases/latest")!
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let result = try? await session.data(for: URLRequest(url: endpoint, timeoutInterval: 12))
@@ -41,7 +41,7 @@ enum ReleaseCheck {
         alert.addButton(withTitle: "View Release")
         alert.addButton(withTitle: "Cancel")
         if alert.runModal() == .alertFirstButtonReturn {
-            NSWorkspace.shared.open(URL(string: "https://github.com/acwints/chalk/releases/latest")!)
+            NSWorkspace.shared.open(URL(string: "https://github.com/acwints/arrowclip/releases/latest")!)
         }
     }
 }

@@ -1,6 +1,6 @@
 @preconcurrency import AVFoundation
 import AppKit
-import ChalkCore
+import ArrowclipCore
 import CoreImage
 import Vision
 
@@ -12,7 +12,7 @@ final class CameraBubble {
     private var panel: NSPanel?
     private var session: AVCaptureSession?
     private var renderer: CameraFrameRenderer?
-    private let sessionQueue = DispatchQueue(label: "chalk.camera")
+    private let sessionQueue = DispatchQueue(label: "arrowclip.camera")
 
     func show(
         in captureFrame: CGRect, format: CaptureFormat, showCaptions: Bool,
@@ -118,7 +118,7 @@ final class CameraBubble {
 /// Mirrors each camera frame and crops it to a square. Studio light brightens the person and dims the
 /// room; the backdrop replaces the room with black. A logo, if set, is drawn near the top.
 private final class CameraFrameRenderer: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    let queue = DispatchQueue(label: "chalk.camera.frames", qos: .userInitiated)
+    let queue = DispatchQueue(label: "arrowclip.camera.frames", qos: .userInitiated)
     private weak var layer: CALayer?
     private let split: Bool
     private let backdrop: Bool

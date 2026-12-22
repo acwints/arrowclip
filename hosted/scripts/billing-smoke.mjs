@@ -5,7 +5,7 @@ import { createBilling } from '../railway/billing.mjs'
 import { bucket, localHarness } from './harness.mjs'
 
 const origin = 'http://127.0.0.1:55441'
-const database = 'postgresql://chalk:chalk-local@127.0.0.1:55432/chalk'
+const database = 'postgresql://arrowclip:arrowclip-local@127.0.0.1:55432/arrowclip'
 const productId = '11111111-1111-4111-8111-111111111111'
 const otherProductId = '99999999-9999-4999-8999-999999999999'
 const customerId = '22222222-2222-4222-8222-222222222222'

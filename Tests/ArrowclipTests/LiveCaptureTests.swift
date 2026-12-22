@@ -1,5 +1,5 @@
 import AVFoundation
-import ChalkCore
+import ArrowclipCore
 import ScreenCaptureKit
 import XCTest
 @testable import Arrowclip
