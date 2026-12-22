@@ -266,6 +266,7 @@ final class Playback {
     private(set) var aspect: CGFloat = 9 / 16
     var range = 0.0...0.0 { didSet { if range != oldValue { seek(range.lowerBound) } } }
     @ObservationIgnored private var asset: AVURLAsset?
+    @ObservationIgnored private var edit: CreatorEdit?
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var ended: NSObjectProtocol?
     @ObservationIgnored private var styling: Task<Void, Never>?
@@ -275,6 +276,9 @@ final class Playback {
         try? AVAudioSession.sharedInstance().setActive(true)
         let asset = AVURLAsset(url: clip.video)
         self.asset = asset
+        // Captions can arrive while the video loads, so what is shown at the end is the latest, not `clip`.
+        edit = clip.edit
+        range = clip.trim
         if let track = try? await asset.loadTracks(withMediaType: .video).first,
            let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) {
             let shown = CGRect(origin: .zero, size: size).applying(transform)
@@ -282,8 +286,8 @@ final class Playback {
         }
         player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
         player.actionAtItemEnd = .pause
-        range = clip.trim
-        show(clip.edit)
+        seek(range.lowerBound)
+        if let edit { show(edit) }
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 20), queue: .main) { [weak self] now in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -302,6 +306,7 @@ final class Playback {
     }
 
     func show(_ edit: CreatorEdit) {
+        self.edit = edit
         guard let asset else { return }
         styling?.cancel()
         styling = Task {
