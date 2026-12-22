@@ -28,6 +28,8 @@ export const config = {
     { source: '/app/', destination: '/app/index.html' },
     { source: '/privacy', destination: '/privacy/index.html' },
     { source: '/privacy/', destination: '/privacy/index.html' },
+    { source: '/support', destination: '/support/index.html' },
+    { source: '/support/', destination: '/support/index.html' },
     // Link previews in chat apps and social sites read the recording's title and thumbnail from the API.
     ...(api ? [{
       source: '/v/:token',

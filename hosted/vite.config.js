@@ -23,6 +23,7 @@ export default defineConfig(({ mode }) => ({
         fileURLToPath(new URL('./index.html', import.meta.url)),
         fileURLToPath(new URL('./app/index.html', import.meta.url)),
         fileURLToPath(new URL('./privacy/index.html', import.meta.url)),
+        fileURLToPath(new URL('./support/index.html', import.meta.url)),
       ],
     },
   },

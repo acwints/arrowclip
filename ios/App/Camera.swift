@@ -68,6 +68,14 @@ final class Camera {
         self.recording = recording
         feed.setRecording(recording)
         startedAt = .now
+        #if targetEnvironment(simulator)
+        for cue in SimulatedCamera.captions ?? [] {
+            Task {
+                try? await Task.sleep(for: .seconds(cue.start))
+                show(cue.text)
+            }
+        }
+        #endif
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
