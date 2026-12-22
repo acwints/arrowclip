@@ -79,36 +79,3 @@ final class LiveCopyWriter {
 
     func cancel() { writer.cancelWriting() }
 }
-
-enum MovieWriter {
-    static func make(
-        url: URL, width: Int, height: Int, recordAudio: Bool, bitRate: Int
-    ) throws -> (AVAssetWriter, AVAssetWriterInput, AVAssetWriterInput?) {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        writer.shouldOptimizeForNetworkUse = true
-        let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitRate,
-                AVVideoMaxKeyFrameIntervalKey: 120,
-                AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoAllowFrameReorderingKey: true,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            ],
-        ])
-        video.expectsMediaDataInRealTime = true
-        if writer.canAdd(video) { writer.add(video) }
-        guard recordAudio else { return (writer, video, nil) }
-        let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVNumberOfChannelsKey: 1,
-            AVSampleRateKey: 48_000,
-            AVEncoderBitRateKey: 64_000,
-        ])
-        audio.expectsMediaDataInRealTime = true
-        if writer.canAdd(audio) { writer.add(audio) }
-        return (writer, video, audio)
-    }
-}

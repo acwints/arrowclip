@@ -74,8 +74,12 @@ public struct RecordingStore: Sendable {
     public static let keepLatest = 20
 
     public static var defaultRoot: URL {
+        #if os(iOS)
+        URL.applicationSupportDirectory.appendingPathComponent("Recordings", isDirectory: true)
+        #else
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Chalk/Recordings", isDirectory: true)
+        #endif
     }
 
     public let root: URL

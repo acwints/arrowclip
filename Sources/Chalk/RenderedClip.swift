@@ -24,7 +24,12 @@ enum RenderedClip {
     }
 
     /// Small enough to paste into chat apps; exports use the full-quality original.
+    #if os(iOS)
+    /// Camera video is posted as is, so it keeps more detail than a pasted screen recording.
+    nonisolated static let bitRate = 8_000_000
+    #else
     nonisolated static let bitRate = 2_000_000
+    #endif
     private static var running: [String: (recipe: Recipe, task: Task<URL, Error>)] = [:]
 
     /// Records that the copy already on disk matches the recording's current edits.

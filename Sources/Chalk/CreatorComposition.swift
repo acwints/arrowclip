@@ -1,4 +1,14 @@
+#if canImport(AppKit)
 import AppKit
+private typealias PlatformFont = NSFont
+private typealias PlatformColor = NSColor
+private typealias DrawingOptions = NSString.DrawingOptions
+#else
+import UIKit
+private typealias PlatformFont = UIFont
+private typealias PlatformColor = UIColor
+private typealias DrawingOptions = NSStringDrawingOptions
+#endif
 @preconcurrency import AVFoundation
 import ChalkCore
 import CoreImage
@@ -94,17 +104,17 @@ enum CreatorComposition {
             paragraph.alignment = .center
             let padding = ceil(size * 0.4)
             let limit = CGSize(width: max(1, width - 2 * padding), height: .greatestFiniteMagnitude)
-            let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+            let options: DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
             var fontSize = size
             var label: NSAttributedString
             var bounds: CGRect
             repeat {
                 label = NSAttributedString(string: text, attributes: [
-                    .font: NSFont.systemFont(ofSize: fontSize, weight: style == .classic ? .semibold : .heavy),
-                    .foregroundColor: style == .highlight ? NSColor.black : NSColor.white,
+                    .font: PlatformFont.systemFont(ofSize: fontSize, weight: style == .classic ? .semibold : .heavy),
+                    .foregroundColor: style == .highlight ? PlatformColor.black : PlatformColor.white,
                     .paragraphStyle: paragraph,
                 ])
-                bounds = label.boundingRect(with: limit, options: options)
+                bounds = label.boundingRect(with: limit, options: options, context: nil)
                 fontSize *= 0.9
             } while bounds.height > size * 3.8 && fontSize > 1
             let w = Int(ceil(bounds.width) + 2 * padding)
@@ -113,19 +123,27 @@ enum CreatorComposition {
                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
             let rect = CGRect(x: 0, y: 0, width: w, height: h)
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
             if style == .bold {
-                cg.setShadow(offset: CGSize(width: 0, height: -size * 0.05), blur: size * 0.14, color: NSColor.black.cgColor)
+                cg.setShadow(offset: CGSize(width: 0, height: -size * 0.05), blur: size * 0.14, color: CGColor(gray: 0, alpha: 1))
             } else {
-                let background = style == .classic ? NSColor.black.withAlphaComponent(0.83)
-                    : NSColor(srgbRed: 1, green: 0.86, blue: 0.18, alpha: 1)
-                cg.setFillColor(background.cgColor)
+                let background = style == .classic ? CGColor(gray: 0, alpha: 0.83)
+                    : CGColor(srgbRed: 1, green: 0.86, blue: 0.18, alpha: 1)
+                cg.setFillColor(background)
                 cg.addPath(CGPath(roundedRect: rect, cornerWidth: padding, cornerHeight: padding, transform: nil))
                 cg.fillPath()
             }
-            label.draw(with: rect.insetBy(dx: padding, dy: padding / 2), options: options)
+            #if canImport(AppKit)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
+            #else
+            // UIKit draws text from the top left.
+            cg.translateBy(x: 0, y: rect.height)
+            cg.scaleBy(x: 1, y: -1)
+            UIGraphicsPushContext(cg)
+            defer { UIGraphicsPopContext() }
+            #endif
+            label.draw(with: rect.insetBy(dx: padding, dy: padding / 2), options: options, context: nil)
             return cg.makeImage().map { CIImage(cgImage: $0) }
         }
     }
