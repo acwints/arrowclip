@@ -18,7 +18,6 @@ struct ReviewView: View {
     @State private var saved = false
     @State private var confirmsDelete = false
     @State private var isLinking = false
-    @State private var showsSignIn = false
     @State private var offersNewLink = false
     @Environment(Account.self) private var account
     @EnvironmentObject private var sharing: HostedSharing
@@ -63,14 +62,6 @@ struct ReviewView: View {
         .alert("This Video’s Link Was Turned Off", isPresented: $offersNewLink) {
             Button("Copy New Link") { copyLink(replacingRevoked: true) }
             Button("Cancel", role: .cancel) {}
-        }
-        .sheet(isPresented: $showsSignIn) {
-            SignInView {
-                showsSignIn = false
-                copyLink()
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .sensoryFeedback(.success, trigger: studio.copied) { _, new in new == id }
         .sensoryFeedback(.success, trigger: studio.copiedLink) { _, new in new == id }
@@ -196,7 +187,6 @@ struct ReviewView: View {
             } catch HostedSharing.LinkError.setup {
                 if sharing.account == nil {
                     account.expired()
-                    showsSignIn = true
                 } else {
                     studio.problem = "This workspace is paused, so it can’t make links."
                 }

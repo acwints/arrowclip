@@ -19,7 +19,7 @@ struct ArrowclipApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RecordView()
+            RootView()
                 .environment(studio)
                 .environment(camera)
                 .environment(account)
@@ -30,7 +30,8 @@ struct ArrowclipApp: App {
         .onChange(of: phase, initial: true) { _, phase in
             guard phase == .active else { return }
             sharing.resumeUploads()
-            Task { await account.checkApple() }
+            // Signing out would end a recording.
+            if !camera.isBusy { Task { await account.checkApple() } }
         }
     }
 

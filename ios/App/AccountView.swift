@@ -1,84 +1,4 @@
-import AuthenticationServices
 import SwiftUI
-
-/// Apple and Google, at equal weight. `done` runs once an account is ready.
-struct SignInView: View {
-    var done: () -> Void = {}
-    @Environment(Account.self) private var account
-    @Environment(\.webAuthenticationSession) private var browser
-    @State private var nonce = ""
-    @State private var isBusy = false
-    @State private var problem: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Sign In To Share A Link").font(Theme.display(26)).accessibilityAddTraits(.isHeader)
-                Text("Videos you share by link are uploaded to your Arrowclip account. Anyone with the link can watch.")
-                    .font(Theme.body(16)).foregroundStyle(Theme.onNightMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 12) {
-                    SignInWithAppleButton(.continue) { request in
-                        nonce = SignInSecret.make()
-                        request.requestedScopes = [.fullName, .email]
-                        request.nonce = SignInSecret.hex(nonce)
-                    } onCompletion: { result in
-                        finish { try await account.signInWithApple(result.get(), nonce: nonce) }
-                    }
-                    .signInWithAppleButtonStyle(.white)
-                    .frame(height: 52)
-                    .clipShape(Capsule())
-                    Button { finish { try await account.signInWithGoogle(browser) } } label: {
-                        HStack(spacing: 8) {
-                            Image("GoogleMark").resizable().scaledToFit().frame(width: 18, height: 18).accessibilityHidden(true)
-                            Text("Continue with Google").font(.system(size: 20, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(.white, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .opacity(isBusy ? 0.4 : 1)
-                .overlay { if isBusy { ProgressView().controlSize(.large).tint(Theme.coral) } }
-                .disabled(isBusy)
-                .padding(.top, 6)
-                if let problem {
-                    Label(problem, systemImage: "exclamationmark.circle")
-                        .font(Theme.body(15)).foregroundStyle(Theme.coral)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Link("Privacy", destination: AccountLinks.privacy)
-                    .font(Theme.body(15)).foregroundStyle(Theme.onNightMuted)
-                    .frame(minHeight: 44)
-            }
-            .foregroundStyle(Theme.onNight)
-            .padding(24)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Theme.night)
-    }
-
-    private func finish(_ signIn: @escaping () async throws -> Void) {
-        isBusy = true
-        problem = nil
-        Task {
-            defer { isBusy = false }
-            do {
-                try await signIn()
-                done()
-            } catch let error as ASAuthorizationError where error.code == .canceled {
-            } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            } catch let failure as HostedShareFailure {
-                problem = failure.message
-            } catch is ASAuthorizationError {
-                problem = "Apple sign-in did not finish. Check that this iPhone is signed in to an Apple Account."
-            } catch {
-                problem = "Couldn’t connect to Arrowclip. Try again."
-            }
-        }
-    }
-}
 
 enum AccountLinks {
     static let privacy = HostedShareAPI.origin.appendingPathComponent("privacy/")
@@ -94,14 +14,12 @@ struct AccountView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if account.isSignedIn { settings } else { SignInView() }
-            }
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.disabled(isDeleting) }
-            }
+            settings
+                .navigationTitle("Account")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.disabled(isDeleting) }
+                }
         }
         .interactiveDismissDisabled(isDeleting)
     }

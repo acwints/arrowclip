@@ -11,6 +11,8 @@ enum Theme {
     static let onNight = color(0xfaf8f5)
     static let onNightMuted = color(0xbfbab5)
     static let coral = color(0xff6858)
+    /// The app icon's red, behind the launch and sign-in screens.
+    static let record = color(0xf5493a)
     static let selection = color(0x4c2825)
     static let stage: CGFloat = 24
 

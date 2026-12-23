@@ -6,7 +6,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "3"
+    CURRENT_PROJECT_VERSION: "4"
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: VRTT45LLND
     CODE_SIGN_STYLE: Automatic
@@ -55,7 +55,8 @@ targets:
         LSApplicationCategoryType: public.app-category.photo-video
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
-          UIColorName: Night
+          UIColorName: Record
+          UIImageName: LaunchMark
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [bricolagegrotesque.ttf, instrumentsans.ttf]

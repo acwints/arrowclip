@@ -69,7 +69,7 @@ enum SignInSecret {
     }
 }
 
-/// Who is signed in. Only sharing by link needs an account.
+/// Who is signed in. RootView shows WelcomeView until someone is.
 @MainActor @Observable
 final class Account {
     private(set) var email: String?
