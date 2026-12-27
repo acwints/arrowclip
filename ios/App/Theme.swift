@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The night roles from hosted/src/tokens.css. The app is always dark, like the camera it opens on.
 enum Theme {
+    static let controlShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
     private static func color(_ rgb: UInt32) -> Color {
         Color(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
     }
@@ -34,7 +35,7 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(Theme.body(17, weight: .semibold))
             .foregroundStyle(Theme.night)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Theme.onNight, in: Capsule())
+            .background(Theme.onNight, in: Theme.controlShape)
             .opacity(configuration.isPressed || !enabled ? 0.7 : 1)
     }
 }
@@ -48,7 +49,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(Theme.body(17, weight: .semibold))
             .foregroundStyle(Theme.onNight)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Theme.nightRaised, in: Capsule())
+            .background(Theme.nightRaised, in: Theme.controlShape)
             .opacity(configuration.isPressed || !enabled ? 0.6 : 1)
     }
 }

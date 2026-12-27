@@ -94,7 +94,7 @@ private struct WelcomeView: View {
                 }
                 .signInWithAppleButtonStyle(.white)
                 .frame(height: 54)
-                .clipShape(Capsule())
+                .clipShape(Theme.controlShape)
                 Button { finish { try await account.signInWithGoogle(browser) } } label: {
                     HStack(spacing: 8) {
                         Image("GoogleMark").resizable().scaledToFit().frame(width: 18, height: 18).accessibilityHidden(true)
@@ -102,7 +102,7 @@ private struct WelcomeView: View {
                     }
                     .foregroundStyle(.black)
                     .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(.white, in: Capsule())
+                    .background(.white, in: Theme.controlShape)
                 }
                 .buttonStyle(.plain)
             }
