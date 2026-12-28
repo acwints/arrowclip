@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://arrowclip.com/sitemap.xml
+Sitemap: https://arrowclip.com/tools/sitemap.xml

@@ -36,6 +36,8 @@ export const config = {
       has: [{ type: 'header', key: 'user-agent', value: `.*(${previewAgents}).*` }],
       destination: `${api.origin}/api/share/:token/card`,
     }] : []),
+    // Free tools published by WinterOS Growth.
+    { source: '/tools/:path*', destination: 'https://winter-growth-production.up.railway.app/site/arrowclip/tools/:path*' },
     { source: '/v/:token', destination: '/app/index.html' },
     ...(api ? [{ source: '/api/:path*', destination: `${api.origin}/api/:path*` }] : []),
   ],
