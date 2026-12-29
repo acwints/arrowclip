@@ -1,40 +1,26 @@
-name: CI
+name: Hosted
 
+# The hosted tests also load windows/hosted.cjs.
 on:
   push:
     branches: [main]
+    paths:
+      - 'hosted/**'
+      - 'windows/**'
+      - .github/workflows/hosted.yml
   pull_request:
+    paths:
+      - 'hosted/**'
+      - 'windows/**'
+      - .github/workflows/hosted.yml
+  workflow_dispatch:
+
+# A newer commit on the same branch contains this one, so stop testing the older one.
+concurrency:
+  group: hosted-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # The release build and the debug test build share no output, so each gets a runner.
-  build:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build
-        run: swift build -c release
-
-  test:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Test
-        run: swift test
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: windows/package-lock.json
-      - run: npm --prefix windows ci
-      - run: npm --prefix windows test
-      - run: npm --prefix windows run smoke
-      - run: npm --prefix windows run package
-
   hosted:
     runs-on: ubuntu-latest
     defaults:

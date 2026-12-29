@@ -1,0 +1,43 @@
+name: Mac
+
+# Skips only folders the Mac package never reads, so a new folder is tested by default.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'hosted/**'
+      - 'ios/**'
+      - 'windows/**'
+      - '*.md'
+      - '.github/workflows/hosted.yml'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths-ignore:
+      - 'hosted/**'
+      - 'ios/**'
+      - 'windows/**'
+      - '*.md'
+      - '.github/workflows/hosted.yml'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+# A newer commit on the same branch contains this one, so stop testing the older one.
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The release build and the debug test build share no output, so each gets a runner.
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: swift build -c release
+
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test

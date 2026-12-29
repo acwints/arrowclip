@@ -1,0 +1,38 @@
+name: Windows
+
+# The Windows app is built from windows/, the design/ icons and LICENSE.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'design/**'
+      - LICENSE
+      - .github/workflows/windows.yml
+  pull_request:
+    paths:
+      - 'windows/**'
+      - 'design/**'
+      - LICENSE
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+# A newer commit on the same branch contains this one, so stop testing the older one.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm --prefix windows ci
+      - run: npm --prefix windows test
+      - run: npm --prefix windows run smoke
+      - run: npm --prefix windows run package
