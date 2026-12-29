@@ -36,6 +36,15 @@ jobs:
         working-directory: hosted
     steps:
       - uses: actions/checkout@v4
+      # ffmpeg and the containers download while npm installs. The test step waits for both.
+      - name: Start installing ffmpeg and starting services
+        run: |
+          start() {
+            local name=$1; shift
+            (set +e; "$@"; echo "$?" > "$RUNNER_TEMP/$name.status") > "$RUNNER_TEMP/$name.log" 2>&1 < /dev/null &
+          }
+          start ffmpeg sudo sh -c 'apt-get update -qq && apt-get install -y ffmpeg'
+          start services docker compose -f railway/compose.yaml up -d --wait
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,11 +52,16 @@ jobs:
           cache-dependency-path: hosted/package-lock.json
       - run: npm ci
       - run: npm run build
+      - name: Wait for ffmpeg and services
+        timeout-minutes: 5
+        run: |
+          for name in ffmpeg services; do
+            for _ in $(seq 280); do test -s "$RUNNER_TEMP/$name.status" && break; sleep 1; done
+            echo "::group::$name"; cat "$RUNNER_TEMP/$name.log"; echo "::endgroup::"
+            test "$(cat "$RUNNER_TEMP/$name.status")" = 0
+          done
       - name: Test account, seat, payment, storage and retention flows
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg
-          docker compose -f railway/compose.yaml up -d --wait
           cp .env.example .env.local
           node scripts/local-bucket.mjs
           node --env-file=.env.local railway/server.mjs &
