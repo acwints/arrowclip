@@ -1,0 +1,28 @@
+# Arrowclip — Complete Reference Dossier
+
+> Record your screen, draw on screen as you talk, and send a viewing link. Free open-source desktop screen recorder for macOS and Windows, with optional $7.95/seat/month hosted viewing links and team workspaces.
+
+## Summary
+- **Website:** https://arrowclip.com/
+- **Open-Source Repository:** https://github.com/acwints/arrowclip
+- **Desktop Platforms:**
+  - **macOS:** macOS 15 or later, Apple Silicon. Captures screen, camera, and microphone with live on-screen drawing, live captions saved inside the MP4, and a text transcript.
+  - **Windows:** Windows 11 (Intel or AMD x64). Captures screen, webcam, and microphone with live on-screen drawing.
+- **Pricing:**
+  - **Free Recorder:** $0, open source, no account required; recordings save locally on your computer.
+  - **Hosted Workspace:** $7.95 per seat per month (7-day trial with 5 GB storage; 25 GB per paid seat; recordings up to 1 GB each; unlimited free viewers with no account; cancel anytime).
+
+## Comparison vs. Loom
+- **Paid plan (per user/month):** Arrowclip `$7.95` vs. Loom Business `$18` (per atlassian.com/software/loom/pricing, checked December 10, 2026).
+- **Free recorder:** Arrowclip has no account requirement and saves directly to your computer; Loom Starter caps free accounts at 25 recordings of 5 minutes each.
+
+## Frequently Asked Questions
+- **Do viewers need an account?** No. Anyone with a viewing link can watch at 1× to 2× playback speed, and viewers are never billed.
+- **Is the recorder really free?** Yes. The desktop recorder is open source and runs without an account. Paid seats cover hosted links and team workspaces.
+- **What happens when the trial ends?** Uploads and viewing links pause until you subscribe. Members have 30 days to download recordings before deletion, and owners can export videos and transcripts in Billing.
+- **Can I cancel?** Yes, from Billing at any time. The workspace remains active through the end of the paid month.
+
+## Public Pages
+- [Home](https://arrowclip.com/)
+- [Support](https://arrowclip.com/support/)
+- [Privacy Policy](https://arrowclip.com/privacy/)
