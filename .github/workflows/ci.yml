@@ -6,12 +6,18 @@ on:
   pull_request:
 
 jobs:
+  # The release build and the debug test build share no output, so each gets a runner.
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: swift build -c release
+
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Test
         run: swift test
 
