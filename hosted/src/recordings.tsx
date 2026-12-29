@@ -3,6 +3,7 @@ import {
   api, ApiError, linkFor, loadRecording, maxTranscriptLength, maxVideoBytes, post, uploadPoster, uploadVideo, videoPreview,
   type Recording, type ViewerData, type Workspace,
 } from './api'
+import { dropStalePosters, type LoadedPosters } from './posters'
 import {
   CopyLink, ErrorMessage, formatClock, formatDay, formatViews, Icon, icons, Player, PlayerLoading, useAction,
 } from './ui'
@@ -165,8 +166,26 @@ function Setup({ steps, onHide }: {
   </section>
 }
 
-export function Library({ workspace, userId, onInvite }: { workspace: Workspace; userId: string; onInvite: () => void }) {
+function Thumbnail({ id, url, signedAt, loaded }: { id: string; url: string; signedAt: number; loaded: LoadedPosters }) {
+  const [, setFailed] = useState('')
+  const src = loaded.get(id)?.url ?? url
+  return <img src={src} alt="" loading="lazy" onLoad={() => {
+    if (src === url) loaded.set(id, { url, signedAt })
+  }} onError={() => {
+    // Falls back to the newest address.
+    loaded.delete(id)
+    setFailed(src)
+  }} />
+}
+
+export function Library({ workspace, userId, posters, onInvite }: {
+  workspace: Workspace
+  userId: string
+  posters: LoadedPosters
+  onInvite: () => void
+}) {
   const [recordings, setRecordings] = useState<Recording[]>()
+  const [listedAt, setListedAt] = useState(0)
   const [usage, setUsage] = useState<StorageUsage>()
   const [open, setOpen] = useState<Opened>()
   const [error, setError] = useState('')
@@ -186,8 +205,13 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
     const request = new AbortController()
     setError('')
     const scope = `/workspaces/${workspace.id}`
+    // Taken before the API signs, on this browser's clock, so the server's clock never matters.
+    const requestedAt = Date.now()
     api<Recording[]>(`${scope}/recordings`, { signal: request.signal }).then(rows => {
-      if (!request.signal.aborted) setRecordings(rows)
+      if (request.signal.aborted) return
+      dropStalePosters(posters, rows, Date.now())
+      setRecordings(rows)
+      setListedAt(requestedAt)
     }).catch(failure => {
       if (!request.signal.aborted) setError(failure.message)
     })
@@ -313,7 +337,7 @@ export function Library({ workspace, userId, onInvite }: { workspace: Workspace;
       {recordings.map(recording => <li key={recording.id}>
         {recording.status === 'ready' ? <button type="button" className="recording-card" onClick={() => setOpen(recording)}>
           <span className="thumb">
-            {recording.poster_url ? <img src={recording.poster_url} alt="" loading="lazy" /> : <Icon path={icons.play} size={28} />}
+            {recording.poster_url ? <Thumbnail id={recording.id} url={recording.poster_url} signedAt={listedAt} loaded={posters} /> : <Icon path={icons.play} size={28} />}
             {recording.duration_seconds && <span className="duration">{formatClock(recording.duration_seconds)}</span>}
           </span>
           <span className="recording-title">{recording.title}</span>

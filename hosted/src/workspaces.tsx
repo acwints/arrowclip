@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, daysLeft, post, seatPrice, type User, type Workspace } from './api'
 import { Brand, ErrorMessage, formatDay, useAction } from './ui'
+import type { LoadedPosters } from './posters'
 import { Library } from './recordings'
 import { Team } from './team'
 import { ExportLibrary } from './export'
@@ -92,6 +93,8 @@ export function Workspaces({ user, invite, account, signOutError }: {
   const [creating, setCreating] = useState(false)
   // Choosing a section again returns to its first screen, such as the library from an open recording.
   const [visit, setVisit] = useState(0)
+  // Held here so it outlasts a visit to another section and ends with the sign-in.
+  const posters = useRef<LoadedPosters>(new Map())
   const [loadError, setLoadError] = useState('')
   const [loadAttempt, setLoadAttempt] = useState(0)
   const join = useAction()
@@ -208,7 +211,7 @@ export function Workspaces({ user, invite, account, signOutError }: {
         reload()
       }} /> : view === 'team' ? <Team key={workspace.id} workspace={workspace} email={user.email} onChanged={reload} /> :
         view === 'billing' && owner ? <Billing key={workspace.id} workspace={workspace} reload={reload} /> :
-          <Library key={`${workspace.id}:${visit}`} workspace={workspace} userId={user.id} onInvite={() => setView('team')} />}
+          <Library key={`${workspace.id}:${visit}`} workspace={workspace} userId={user.id} posters={posters.current} onInvite={() => setView('team')} />}
     </main>
   </>, <div className="workspace-nav">
     <span className="select workspace-switch"><select aria-label="Workspace" value={workspace.id} onChange={event => {

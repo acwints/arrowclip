@@ -21,6 +21,7 @@ Workspaces accept MP4 and WebM recordings up to 1 GiB. A workspace has 5 GiB of 
 
 ```sh
 npm run build
+node scripts/posters-check.mjs
 node scripts/smoke.mjs
 node scripts/windows-smoke.mjs
 ARROWCLIP_SMOKE_API_URL=http://127.0.0.1:5173 node scripts/smoke.mjs
