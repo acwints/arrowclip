@@ -1,0 +1,14 @@
+# Arrowclip
+
+> Record your screen, draw as you talk, and send a viewing link. Free open-source screen recorder for Mac and Windows, with optional hosted viewing links and team workspaces.
+
+## Key Facts
+- Website: https://arrowclip.com/
+- Open-source recorder: Free, no account required, recordings saved locally on macOS 15+ (Apple Silicon) and Windows 11 (x64). Includes screen, camera, microphone, on-screen drawing, and on macOS live captions + text transcript.
+- Hosted workspace: $7.95 per seat per month (7-day trial, 25 GB per paid seat, recordings up to 1 GB each, unlimited free viewers with no account required).
+- Source code: https://github.com/acwints/arrowclip
+
+## Public Pages
+- [Home](https://arrowclip.com/)
+- [Support](https://arrowclip.com/support/)
+- [Privacy Policy](https://arrowclip.com/privacy/)
