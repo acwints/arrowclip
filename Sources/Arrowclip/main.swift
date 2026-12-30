@@ -50,6 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
+        // Otherwise AppKit turns every item with an action back on when the menu opens.
+        menu.autoenablesItems = false
+        uploadItem.isEnabled = false
         menu.addItem(withTitle: "Open Library", action: #selector(openLibrary), keyEquivalent: "1").target = self
         menu.addItem(.separator())
         recordItem.keyEquivalentModifierMask = [.option, .shift]
