@@ -99,6 +99,17 @@ final class PipelineTests: XCTestCase {
         XCTAssertEqual(ScreenInbox.waiting(in: folder).map(\.lastPathComponent), ["cut-short.partial", "done.mov"])
     }
 
+    func testInterruptedImportIsFoundAgainUntilItsThirdTry() throws {
+        var file = folder.appendingPathComponent("recording.mov")
+        try Data([1]).write(to: file)
+        for _ in 1...3 {
+            XCTAssertEqual(ScreenInbox.waiting(in: folder).map(\.lastPathComponent), [file.lastPathComponent])
+            file = try XCTUnwrap(ScreenInbox.claim(file))
+        }
+        XCTAssertNil(ScreenInbox.claim(file))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    }
+
     // MARK: - Fixtures
 
     private func makeMovie(_ name: String, voices: [Int], transform: CGAffineTransform = .identity) async throws -> URL {

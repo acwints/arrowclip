@@ -107,9 +107,8 @@ final class Studio {
     func collectScreenRecordings() async {
         guard !isImporting, let inbox = ScreenInbox.folder else { return }
         for file in ScreenInbox.waiting(in: inbox) {
-            // Moved first, so a recording that can't be read isn't tried again on every launch.
-            let movie = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
-            guard (try? FileManager.default.moveItem(at: file, to: movie)) != nil else { continue }
+            // Stays in the inbox until it is saved, so closing the app during the import does not lose it.
+            guard let movie = ScreenInbox.claim(file) else { continue }
             await add(movie: movie, from: "Screen")
         }
     }

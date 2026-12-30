@@ -24,4 +24,16 @@ enum ScreenInbox {
                 || (file.pathExtension == partialExtension && now.timeIntervalSince(modified(file)) > 60)
         }.sorted { modified($0) < modified($1) }
     }
+
+    /// Renames a recording to count this try, so one whose import was cut short is found again on the next launch.
+    /// Returns nil after three tries, so a movie that crashes the import cannot do it forever.
+    static func claim(_ file: URL) -> URL? {
+        let name = file.deletingPathExtension().lastPathComponent
+        let parts = name.components(separatedBy: ".try")
+        let tries = parts.count == 2 ? Int(parts[1]) ?? 0 : 0
+        guard tries < 3 else { return nil }
+        let claimed = file.deletingLastPathComponent().appendingPathComponent("\(parts[0]).try\(tries + 1).mov")
+        do { try FileManager.default.moveItem(at: file, to: claimed) } catch { return nil }
+        return claimed
+    }
 }
