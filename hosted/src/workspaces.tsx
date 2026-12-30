@@ -152,6 +152,7 @@ export function Workspaces({ user, invite, account, signOutError }: {
     try { localStorage.setItem(key, workspace.id) } catch { /* Private browsing */ }
   }, [key, workspace?.id])
   const owner = workspace?.role === 'owner'
+  const showsLibrary = !creating && view !== 'team' && !(view === 'billing' && owner)
   const shell = (content: ReactNode, chrome?: ReactNode) => <>
     <header className="topbar">
       <Brand />
@@ -210,8 +211,8 @@ export function Workspaces({ user, invite, account, signOutError }: {
         setView('recordings')
         reload()
       }} /> : view === 'team' ? <Team key={workspace.id} workspace={workspace} email={user.email} onChanged={reload} /> :
-        view === 'billing' && owner ? <Billing key={workspace.id} workspace={workspace} reload={reload} /> :
-          <Library key={`${workspace.id}:${visit}`} workspace={workspace} userId={user.id} posters={posters.current} onInvite={() => setView('team')} />}
+        view === 'billing' && owner && <Billing key={workspace.id} workspace={workspace} reload={reload} />}
+      <Library key={workspace.id} workspace={workspace} hidden={!showsLibrary} visit={visit} userId={user.id} posters={posters.current} onInvite={() => setView('team')} />
     </main>
   </>, <div className="workspace-nav">
     <span className="select workspace-switch"><select aria-label="Workspace" value={workspace.id} onChange={event => {
@@ -228,7 +229,7 @@ export function Workspaces({ user, invite, account, signOutError }: {
         <button key={name} type="button" aria-current={!creating && view === name ? 'page' : undefined} onClick={() => {
           setCreating(false)
           setView(name)
-          setVisit(current => current + 1)
+          if (name === 'recordings') setVisit(current => current + 1)
         }}>{name[0].toUpperCase() + name.slice(1)}</button>)}
     </nav>
   </div>)

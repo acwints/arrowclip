@@ -178,8 +178,11 @@ function Thumbnail({ id, url, signedAt, loaded }: { id: string; url: string; sig
   }} />
 }
 
-export function Library({ workspace, userId, posters, onInvite }: {
+export function Library({ workspace, hidden, visit, userId, posters, onInvite }: {
   workspace: Workspace
+  // Stays mounted behind other sections so a running upload keeps its progress.
+  hidden: boolean
+  visit: number
   userId: string
   posters: LoadedPosters
   onInvite: () => void
@@ -201,6 +204,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
   const action = useAction()
 
   const reload = () => setAttempt(current => current + 1)
+  useEffect(() => setOpen(undefined), [visit])
   useEffect(() => {
     const request = new AbortController()
     setError('')
@@ -221,7 +225,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
       if (!request.signal.aborted) setUsage(undefined)
     })
     return () => request.abort()
-  }, [workspace.id, attempt])
+  }, [workspace.id, attempt, visit])
 
   // The draft survives a failed attempt so Retry continues the same upload instead of starting over.
   const send = () => void upload.run(async () => {
@@ -260,6 +264,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
 
   const canManage = (recording: Opened) => workspace.role === 'owner' || recording.created_by === userId
   const paused = workspace.access === 'paused'
+  if (open && hidden) return null
   if (open) return <RecordingDetail key={open.id} recording={open} paused={paused} canManage={canManage(open)} close={() => {
     setOpen(undefined)
     reload()
@@ -267,6 +272,8 @@ export function Library({ workspace, userId, posters, onInvite }: {
 
   const owner = workspace.role === 'owner'
   const empty = recordings?.length === 0 && !uploading
+  // The upload shown above is not an incomplete one.
+  const listed = recordings?.filter(recording => !uploading || recording.id !== draft.current?.id)
   const steps = [
     { label: 'Record Or Upload A Video', done: !!recordings?.some(recording => recording.status === 'ready') },
     { label: 'Copy A Viewing Link', done: !!recordings?.some(recording => recording.has_share_link) },
@@ -289,7 +296,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
     },
   }
 
-  return <section className={dragging ? 'library stack dragging' : 'library stack'} {...drop}>
+  return <section hidden={hidden} className={dragging ? 'library stack dragging' : 'library stack'} {...drop}>
     <input ref={picker} className="sr-only" type="file" accept=".mp4,.webm" tabIndex={-1} aria-hidden="true" onChange={event => {
       start(event.currentTarget.files?.[0])
       event.currentTarget.value = ''
@@ -325,7 +332,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
     {error ? <div className="row">
       <ErrorMessage>{error}</ErrorMessage>
       <button className="button" type="button" onClick={reload}>Try Again</button>
-    </div> : !recordings ? <p className="muted" role="status">Loading Recordings…</p> : empty && paused ? <p>No recordings</p> : empty ? <div className="dropzone">
+    </div> : !listed ? <p className="muted" role="status">Loading Recordings…</p> : empty && paused ? <p>No recordings</p> : empty ? <div className="dropzone">
       <Icon path={icons.upload} size={28} />
       <h2>Drop A Recording Here</h2>
       <p className="muted">MP4 or WebM, up to 1 GB</p>
@@ -334,7 +341,7 @@ export function Library({ workspace, userId, posters, onInvite }: {
         <a className="button" href="/#download">Get The Free Recorder</a>
       </div>
     </div> : <ul className="recording-grid">
-      {recordings.map(recording => <li key={recording.id}>
+      {listed.map(recording => <li key={recording.id}>
         {recording.status === 'ready' ? <button type="button" className="recording-card" onClick={() => setOpen(recording)}>
           <span className="thumb">
             {recording.poster_url ? <Thumbnail id={recording.id} url={recording.poster_url} signedAt={listedAt} loaded={posters} /> : <Icon path={icons.play} size={28} />}
