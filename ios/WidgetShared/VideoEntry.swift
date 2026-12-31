@@ -4,6 +4,16 @@ import WidgetKit
 struct VideoEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
+    var isReadable = true
+
+    /// The app reloads the widget when anything changes, so only an unreadable snapshot is tried again.
+    static func timeline(from now: Date, load: () throws -> WidgetSnapshot?) -> Timeline<VideoEntry> {
+        do {
+            return Timeline(entries: timeline(try load(), from: now), policy: .never)
+        } catch {
+            return Timeline(entries: [VideoEntry(date: now, snapshot: nil, isReadable: false)], policy: .after(now.addingTimeInterval(300)))
+        }
+    }
 
     /// Today turns into Yesterday, then into a date.
     static func timeline(_ snapshot: WidgetSnapshot?, from now: Date, calendar: Calendar = .current) -> [VideoEntry] {

@@ -27,12 +27,23 @@ struct WidgetSnapshot: Codable, Equatable {
         return query
     }()
 
-    static func read() -> WidgetSnapshot? {
+    struct Unreadable: Error {}
+
+    static func read() -> WidgetSnapshot? { try? load() }
+
+    /// Nil when signed out. Throws when there may be one but it cannot be read, as after a restart until the first unlock.
+    static func load() throws -> WidgetSnapshot? {
         var request = query
         request[kSecReturnData as String] = true
         var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        return try decode(status, result as? Data)
+    }
+
+    static func decode(_ status: OSStatus, _ data: Data?) throws -> WidgetSnapshot? {
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data else { throw Unreadable() }
+        return try JSONDecoder().decode(Self.self, from: data)
     }
 
     /// Returns whether the saved snapshot changed.

@@ -38,7 +38,7 @@ struct VideoWidgetView: View {
             if let video {
                 if family == .systemMedium { MediumVideo(video: video, day: entry.day(of: video)) } else { SmallVideo(video: video, day: entry.day(of: video)) }
             } else if entry.snapshot == nil {
-                SignedOut()
+                Blank(title: entry.isReadable ? "Sign In" : "Open Arrowclip")
             } else {
                 let layout = family == .systemMedium ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
                 layout {
@@ -125,8 +125,16 @@ private struct LockScreenVideo: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Label(entry.snapshot == nil ? "Sign In" : "Record", systemImage: entry.snapshot == nil ? "person.crop.circle" : "record.circle")
-                .font(.headline).widgetAccentable()
+            Group {
+                if !entry.isReadable {
+                    Label("Open Arrowclip", systemImage: "video.fill")
+                } else if entry.snapshot == nil {
+                    Label("Sign In", systemImage: "person.crop.circle")
+                } else {
+                    Label("Record", systemImage: "record.circle")
+                }
+            }
+            .font(.headline).widgetAccentable()
         }
     }
 }
@@ -201,11 +209,13 @@ private struct RecordButton: View {
     }
 }
 
-private struct SignedOut: View {
+private struct Blank: View {
+    let title: String
+
     var body: some View {
         VStack(spacing: 6) {
             Mark(size: 72)
-            Text("Sign In").font(Theme.display(17))
+            Text(title).font(Theme.display(17))
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

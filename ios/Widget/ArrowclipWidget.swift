@@ -41,10 +41,9 @@ struct ScreenControl: ControlWidget {
 private struct Provider: TimelineProvider {
     func placeholder(in context: Context) -> VideoEntry { VideoEntry(date: .now, snapshot: .sample) }
     func getSnapshot(in context: Context, completion: @escaping (VideoEntry) -> Void) {
-        completion(VideoEntry(date: .now, snapshot: context.isPreview ? .sample : .read()))
+        completion(context.isPreview ? VideoEntry(date: .now, snapshot: .sample) : VideoEntry.timeline(from: .now, load: WidgetSnapshot.load).entries[0])
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<VideoEntry>) -> Void) {
-        // The app reloads this when anything changes. Only the day's name changes by itself.
-        completion(Timeline(entries: VideoEntry.timeline(.read(), from: .now), policy: .never))
+        completion(VideoEntry.timeline(from: .now, load: WidgetSnapshot.load))
     }
 }

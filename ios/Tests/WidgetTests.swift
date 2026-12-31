@@ -1,4 +1,5 @@
 import ArrowclipCore
+import WidgetKit
 import XCTest
 @testable import Arrowclip
 
@@ -52,6 +53,21 @@ final class WidgetTests: XCTestCase {
         XCTAssertFalse(WidgetSnapshot.write(snapshot))
         XCTAssertTrue(WidgetSnapshot.write(nil))
         XCTAssertFalse(WidgetSnapshot.write(nil))
+    }
+
+    func testALockedSnapshotIsTriedAgainAndIsNotASignOut() throws {
+        XCTAssertNil(try WidgetSnapshot.decode(errSecItemNotFound, nil))
+        XCTAssertThrowsError(try WidgetSnapshot.decode(errSecInteractionNotAllowed, nil))
+        XCTAssertThrowsError(try WidgetSnapshot.decode(errSecSuccess, Data("{".utf8)))
+
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        let locked = VideoEntry.timeline(from: now) { try WidgetSnapshot.decode(errSecInteractionNotAllowed, nil) }
+        XCTAssertEqual(locked.entries.map(\.isReadable), [false])
+        XCTAssertNil(locked.entries[0].snapshot)
+        XCTAssertEqual(locked.policy, .after(now.addingTimeInterval(300)))
+        let signedOut = VideoEntry.timeline(from: now) { nil }
+        XCTAssertEqual(signedOut.entries.map(\.isReadable), [true])
+        XCTAssertEqual(signedOut.policy, .never)
     }
 
     func testDayChangesAtLocalMidnight() throws {
