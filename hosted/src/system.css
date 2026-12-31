@@ -21,6 +21,7 @@ h1, h2, h3 { font-family: var(--font-display); font-weight: 700; overflow-wrap: 
 p { text-wrap: pretty; }
 a { color: inherit; text-underline-offset: .22em; text-decoration-thickness: 1px; }
 button, input, select, textarea { font: inherit; color: inherit; }
+button, a, label, summary, [role="button"] { touch-action: manipulation; }
 img, video { max-width: 100%; }
 [hidden] { display: none !important; }
 
