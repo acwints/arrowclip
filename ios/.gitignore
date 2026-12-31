@@ -1,2 +1,6 @@
 Arrowclip.xcodeproj/
 build/
+App/Info.plist
+App/Arrowclip.entitlements
+Broadcast/Info.plist
+Broadcast/ArrowclipBroadcast.entitlements
