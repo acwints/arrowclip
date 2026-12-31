@@ -9,6 +9,7 @@
   <dict>
     <key>com.winteradvisory.arrowclip</key><string>Arrowclip App Store</string>
     <key>com.winteradvisory.arrowclip.broadcast</key><string>Arrowclip Broadcast App Store</string>
+    <key>com.winteradvisory.arrowclip.widget</key><string>Arrowclip Widget App Store</string>
   </dict>
 </dict>
 </plist>

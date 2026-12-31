@@ -44,7 +44,7 @@ private struct WelcomeView: View {
         ZStack {
             Theme.record
             VStack(spacing: 0) {
-                mark
+                Mark(size: 160, arrow: arrow)
                 if asksToSignIn {
                     Text("Arrowclip").font(Theme.display(44, relativeTo: .largeTitle)).foregroundStyle(.white)
                         .lineLimit(1).minimumScaleFactor(0.6)
@@ -61,20 +61,6 @@ private struct WelcomeView: View {
         .overlay(alignment: .bottom) { if asksToSignIn { signIn.transition(.opacity) } }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .onAppear { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.45).delay(0.1)) { arrow = 1 } }
-    }
-
-    private var mark: some View {
-        ZStack {
-            MarkDot().fill(.white)
-            MarkArrow().trim(from: 0, to: arrow)
-                .stroke(.white, style: StrokeStyle(lineWidth: 14.4, lineCap: .round, lineJoin: .round))
-                .opacity(arrow == 0 ? 0 : 1)
-            MarkHead().trim(from: 0.5 - arrow / 2, to: 0.5 + arrow / 2)
-                .stroke(.white, style: StrokeStyle(lineWidth: 14.4, lineCap: .round, lineJoin: .round))
-                .opacity(arrow == 0 ? 0 : 1)
-        }
-        .frame(width: 160, height: 160)
-        .accessibilityHidden(true)
     }
 
     private var signIn: some View {
@@ -139,29 +125,5 @@ private struct WelcomeView: View {
                 problem = "Couldn’t connect to Arrowclip. Try again."
             }
         }
-    }
-}
-
-// The app icon's mark, on its 100-point grid.
-private func onGrid(_ rect: CGRect, _ x: CGFloat, _ y: CGFloat) -> CGPoint {
-    CGPoint(x: rect.minX + x * rect.width / 100, y: rect.minY + y * rect.height / 100)
-}
-
-private struct MarkDot: Shape {
-    func path(in rect: CGRect) -> Path {
-        let start = onGrid(rect, 21.5, 60.5), end = onGrid(rect, 39.5, 78.5)
-        return Path(ellipseIn: CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y))
-    }
-}
-
-private struct MarkArrow: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { $0.move(to: onGrid(rect, 47, 53)); $0.addLine(to: onGrid(rect, 70, 30)) }
-    }
-}
-
-private struct MarkHead: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { $0.addLines([onGrid(rect, 44.5, 30), onGrid(rect, 70, 30), onGrid(rect, 70, 55.5)]) }
     }
 }

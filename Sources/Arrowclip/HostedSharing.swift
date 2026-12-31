@@ -53,7 +53,7 @@ final class HostedSharing: ObservableObject {
         case revoked
     }
 
-    static let receiptsName = "links.json"
+    nonisolated static let receiptsName = "links.json"
 
     /// Upload progress by recording folder name.
     @Published private(set) var progress: [String: Double] = [:]
@@ -273,7 +273,7 @@ final class HostedSharing: ObservableObject {
         folder.appendingPathComponent(".upload-\(receipt.id.uuidString.lowercased()).mp4")
     }
 
-    static func receipts(in folder: URL) -> [Receipt] {
+    nonisolated static func receipts(in folder: URL) -> [Receipt] {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(receiptsName)) else { return [] }
         return (try? JSONDecoder().decode([Receipt].self, from: data)) ?? []
     }

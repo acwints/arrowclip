@@ -4,3 +4,5 @@ App/Info.plist
 App/Arrowclip.entitlements
 Broadcast/Info.plist
 Broadcast/ArrowclipBroadcast.entitlements
+Widget/Info.plist
+Widget/ArrowclipWidget.entitlements

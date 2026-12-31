@@ -4,12 +4,10 @@ import ReplayKit
 import SwiftUI
 
 struct RecordView: View {
-    enum Mode: String, CaseIterable { case camera = "Camera", screen = "Screen" }
-
     @Environment(Studio.self) private var studio
     @Environment(Camera.self) private var camera
     @Environment(\.scenePhase) private var phase
-    @State private var mode = Mode.camera
+    @State private var mode = RecordMode.camera
     @State private var folder: URL?
     @State private var showsLibrary = false
 
@@ -18,7 +16,7 @@ struct RecordView: View {
         VStack(spacing: 14) {
             stage
             Picker("Record", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
+                ForEach(RecordMode.allCases, id: \.self) { Text($0.rawValue) }
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 220)
@@ -50,6 +48,15 @@ struct RecordView: View {
         .onChange(of: studio.open == nil) { _, isClosed in
             // The camera and microphone are off while a video is open.
             if isClosed { Task { await camera.start() } } else { camera.pause() }
+        }
+        .onChange(of: studio.open?.id) { _, id in if id != nil { showsLibrary = false } }
+        .onChange(of: RecordRequest.shared.mode, initial: true) { _, asked in
+            guard let asked else { return }
+            RecordRequest.shared.mode = nil
+            guard !camera.isBusy else { return }
+            mode = asked
+            showsLibrary = false
+            studio.open = nil
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: camera.isRecording)
         .sheet(isPresented: $showsLibrary) { LibraryView() }

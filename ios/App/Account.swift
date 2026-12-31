@@ -26,6 +26,13 @@ extension HostedShareAPI {
         setToken(try decode(Session.self, from: data).token)
     }
 
+    /// How many times other people played a shared video. Nil while it uploads.
+    func views(_ id: UUID) async throws -> Int? {
+        struct Recording: Decodable { let viewCount: Int? }
+        let data = try await request("view-recording", method: "POST", body: ["recordingId": id.uuidString.lowercased()])
+        return try decode(Recording.self, from: data).viewCount
+    }
+
     func deleteAccount() async throws {
         _ = try await request("account", method: "DELETE")
         setToken(nil)

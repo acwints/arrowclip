@@ -30,6 +30,7 @@ targets:
     sources:
       - path: App
       - path: Shared
+      - path: WidgetShared
       - path: ../Sources/Arrowclip
         name: MacShared
         includes:
@@ -46,6 +47,7 @@ targets:
     dependencies:
       - target: ArrowclipCore
       - target: ArrowclipBroadcast
+      - target: ArrowclipWidget
     info:
       path: App/Info.plist
       properties:
@@ -60,7 +62,9 @@ targets:
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [bricolagegrotesque.ttf, instrumentsans.ttf]
-        BGTaskSchedulerPermittedIdentifiers: [com.winteradvisory.arrowclip.upload]
+        BGTaskSchedulerPermittedIdentifiers: [com.winteradvisory.arrowclip.upload, com.winteradvisory.arrowclip.views]
+        UIBackgroundModes: [fetch]
+        SharedKeychainGroup: $(AppIdentifierPrefix)com.winteradvisory.arrowclip.shared
         NSCameraUsageDescription: Arrowclip uses the camera to record your videos.
         NSMicrophoneUsageDescription: Arrowclip uses the microphone to record your voice and write captions on this iPhone.
         NSSpeechRecognitionUsageDescription: Arrowclip turns your speech into captions on this iPhone.
@@ -70,6 +74,10 @@ targets:
       properties:
         com.apple.developer.applesignin: [Default]
         com.apple.security.application-groups: [group.com.winteradvisory.arrowclip]
+        # The app's own group stays first: saved sessions are in it.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.winteradvisory.arrowclip
+          - $(AppIdentifierPrefix)com.winteradvisory.arrowclip.shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.winteradvisory.arrowclip
@@ -109,6 +117,41 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Arrowclip Broadcast App Store
+  ArrowclipWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: WidgetShared
+      - path: App/Theme.swift
+      - path: App/Mark.swift
+      - path: ../Resources/Fonts
+        includes: ["*.ttf"]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Arrowclip
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts: [bricolagegrotesque.ttf, instrumentsans.ttf]
+        SharedKeychainGroup: $(AppIdentifierPrefix)com.winteradvisory.arrowclip.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/ArrowclipWidget.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.winteradvisory.arrowclip.widget
+          - $(AppIdentifierPrefix)com.winteradvisory.arrowclip.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.winteradvisory.arrowclip.widget
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Arrowclip Widget App Store
   ArrowclipTests:
     type: bundle.unit-test
     platform: iOS
