@@ -1,6 +1,5 @@
 /* Hallmark · shape: paired hero, ruled sections, one night pricing band · genre: modern-minimal · theme: custom (Ink) · mode: redesign · depth: full · job: try · idea: "Draw on a real recording, then start the trial." · hero: split · nav: inline · footer: inline · imagery: product capture · signature: screen you can draw on, in the recorder's coral ink
  * axes: paper/ink/coral · posture: left-aligned · v3.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V5 · weakest: hierarchy, the price is now the largest thing below the hero */
 @import "./system.css";
 
 html { scroll-behavior: smooth; scroll-padding-top: 1rem; }
@@ -84,7 +83,7 @@ h1 { font-size: clamp(2.75rem, 5.3vw, 4.75rem); line-height: .96; letter-spacing
 .section { padding-block: clamp(3.5rem, 7vw, 6rem); border-top: 1px solid var(--color-rule); }
 .split { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: clamp(2rem, 5vw, 5rem); align-items: start; }
 .section-intro { display: grid; gap: 1rem; justify-items: start; }
-h2 { font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.02; letter-spacing: -.035em; }
+h2, .section h1 { font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.02; letter-spacing: -.035em; }
 h3, dt, summary { font: 700 1.1875rem/1.25 var(--font-display); letter-spacing: -.015em; }
 .text-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 
@@ -192,4 +191,3 @@ h3, dt, summary { font: 700 1.1875rem/1.25 var(--font-display); letter-spacing: 
   .faq summary::after { transition: none; }
 }
 
-.section h1 { font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.02; letter-spacing: -.035em; }

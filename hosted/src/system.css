@@ -101,7 +101,6 @@ img, video { max-width: 100%; }
 
 /* Fields */
 .field { display: grid; gap: .4rem; min-width: 0; font-size: .875rem; font-weight: 600; }
-.field small { color: var(--color-muted); font-weight: 400; }
 .input, .select select {
   display: block;
   width: 100%;
@@ -117,7 +116,6 @@ img, video { max-width: 100%; }
 }
 .input:hover, .select select:hover { border-color: var(--color-ink); }
 .input[readonly] { background: var(--color-recess); }
-.input:disabled { background: var(--color-disabled); color: var(--color-disabled-ink); cursor: not-allowed; }
 
 /* Dropdowns keep their chevron 14px inside the border and reserve room for it. */
 .select { position: relative; display: block; min-width: 0; }

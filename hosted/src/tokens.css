@@ -37,7 +37,6 @@
   --color-night-rule: oklch(34% 0.012 55);
   --color-night-ink: oklch(97.5% 0.005 85);
   --color-night-quiet: oklch(76% 0.012 75);
-  --color-night-outline: oklch(100% 0 0 / 0.1);
   --color-night-veil: oklch(17.5% 0.012 50 / 0.82);
 
   --shadow-stage: 0 44px 80px -44px oklch(17% 0.02 50 / 0.55), 0 3px 8px oklch(17% 0.02 50 / 0.12);

@@ -34,7 +34,6 @@ services:
     image: ghcr.io/axllent/mailpit:v1.30.2
     ports:
       - 127.0.0.1:55434:8025
-      - 127.0.0.1:55435:1025
 
 volumes:
   postgres:

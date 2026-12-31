@@ -423,7 +423,6 @@ export function recordingRoutes(app, { pool, requireUser, auth, storage, billing
         }), { expiresIn: linkLifetime }),
       }
     })
-    c.header('Cache-Control', 'no-store')
     return c.json(viewer)
   })
 
