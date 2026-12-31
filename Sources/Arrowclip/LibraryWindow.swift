@@ -199,15 +199,9 @@ final class LibraryModel: ObservableObject {
                 let (length, playable) = try await asset.load(.duration, .isPlayable)
                 try Task.checkCancellation()
                 guard let self else { return }
-                guard playable, length.seconds.isFinite, length.seconds > 0 else {
-                    self.draft = nil
-                    self.playbackError = true
-                    return
-                }
-                guard let track = try await asset.loadTracks(withMediaType: .video).first else {
-                    self.draft = nil
-                    self.playbackError = true
-                    return
+                guard playable, length.seconds.isFinite, length.seconds > 0,
+                      let track = try await asset.loadTracks(withMediaType: .video).first else {
+                    throw CocoaError(.fileReadCorruptFile)
                 }
                 let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
                 let display = CGRect(origin: .zero, size: size).applying(transform)

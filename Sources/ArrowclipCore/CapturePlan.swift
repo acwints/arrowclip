@@ -144,17 +144,3 @@ public struct CaptureOverlayLayout {
         return frame
     }
 }
-
-/// How to try starting the screen stream, in order. Recording the microphone inside the stream gives the
-/// video an audio track; if that fails (another app holding the mic, a device error), recording without it
-/// still produces a video, and live captions keep their own microphone input.
-public enum CaptureAttempt: Equatable, Sendable {
-    case withStreamMic
-    case withoutStreamMic
-
-    public static func plan(micAuthorized: Bool) -> [CaptureAttempt] {
-        micAuthorized ? [.withStreamMic, .withoutStreamMic] : [.withoutStreamMic]
-    }
-
-    public var recordsMic: Bool { self == .withStreamMic }
-}

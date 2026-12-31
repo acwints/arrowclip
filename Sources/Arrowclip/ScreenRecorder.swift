@@ -56,7 +56,6 @@ final class ScreenRecorder {
 
         timeline = CaptionTimeline()
         captionsEnabled = edit.captionsEnabled
-        audio.onWords = nil
         let micAuthorized = await Permissions.request(.audio)
         var captionWindowID: CGWindowID?
         if micAuthorized, edit.captionsEnabled {
@@ -66,9 +65,7 @@ final class ScreenRecorder {
         guard let displayID,
               let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
               let display = content.displays.first(where: { $0.displayID == displayID }),
-              let screen = NSScreen.screens.first(where: {
-                  ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
-              }),
+              let screen = NSScreen.screens.first(where: { RecordingSession.displayID(for: $0) == displayID }),
               screen.frame == displayFrame,
               let sourceRect = VideoGeometry.sourceRect(displayFrame: displayFrame, captureFrame: captureFrame) else {
             captions.close()
@@ -94,14 +91,16 @@ final class ScreenRecorder {
 
         let size = VideoGeometry.size(points: sourceRect.size, scale: backingScale, format: format)
 
-        for attempt in CaptureAttempt.plan(micAuthorized: micAuthorized) {
-            if await startStream(attempt, url: url, copyURL: copyURL, filter: filter, sourceRect: sourceRect, size: size, edit: edit) {
+        // If recording the microphone in the stream fails (another app holds it, a device error), try without it:
+        // that still makes a video, and live captions have their own microphone input.
+        for recordsMic in micAuthorized ? [true, false] : [false] {
+            if await startStream(recordsMic: recordsMic, url: url, copyURL: copyURL, filter: filter, sourceRect: sourceRect, size: size, edit: edit) {
                 videoStart = ProcessInfo.processInfo.systemUptime
                 startedAt = Date()
                 outputURL = url
-                recordedAudioTrack = attempt.recordsMic
+                recordedAudioTrack = recordsMic
                 isRecording = true
-                Log.write("recorder: started \(size.width)x\(size.height) mp4 audio=\(attempt.recordsMic)")
+                Log.write("recorder: started \(size.width)x\(size.height) mp4 audio=\(recordsMic)")
                 return true
             }
         }
@@ -112,7 +111,7 @@ final class ScreenRecorder {
     /// One attempt at starting the screen stream. A half-started stream can keep the microphone open in
     /// replayd, so a failed attempt always stops it.
     private func startStream(
-        _ attempt: CaptureAttempt, url: URL, copyURL: URL, filter: SCContentFilter, sourceRect: CGRect,
+        recordsMic: Bool, url: URL, copyURL: URL, filter: SCContentFilter, sourceRect: CGRect,
         size: (width: Int, height: Int), edit: CreatorEdit
     ) async -> Bool {
         for file in [url, copyURL] { try? FileManager.default.removeItem(at: file) }
@@ -124,12 +123,12 @@ final class ScreenRecorder {
         cfg.queueDepth = 8 // Two encoders and the last frame hold buffers.
         cfg.showsCursor = true
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
-        cfg.captureMicrophone = attempt.recordsMic
+        cfg.captureMicrophone = recordsMic
 
         var pending: SCStream?
         do {
             let col = try StreamFrameCollector(outputURL: url, copyURL: copyURL, width: size.width, height: size.height,
-                                               recordAudio: attempt.recordsMic, edit: edit)
+                                               recordAudio: recordsMic, edit: edit)
             col.onStreamError = { [weak self, weak col] error in
                 Task { @MainActor in
                     guard let self, let col, self.collector === col else { return }
@@ -139,7 +138,7 @@ final class ScreenRecorder {
             let scStream = SCStream(filter: filter, configuration: cfg, delegate: col)
             pending = scStream
             try scStream.addStreamOutput(col, type: .screen, sampleHandlerQueue: col.sampleQueue)
-            if attempt.recordsMic {
+            if recordsMic {
                 try scStream.addStreamOutput(col, type: .microphone, sampleHandlerQueue: col.sampleQueue)
             }
             try await scStream.startCapture()
@@ -147,7 +146,7 @@ final class ScreenRecorder {
             collector = col
             return true
         } catch {
-            Log.write("recorder: start failed (\(attempt)): \(error)")
+            Log.write("recorder: start failed (microphone: \(recordsMic)): \(error)")
             if let pending { try? await pending.stopCapture() }
             for file in [url, copyURL] { try? FileManager.default.removeItem(at: file) }
             return false
@@ -182,7 +181,7 @@ final class ScreenRecorder {
             self.captions.update(partial)
         }
         audio.onStatus = { [weak self] message in
-            if let message { self?.onCaptionError?("Live captions unavailable: \(message)") }
+            self?.onCaptionError?("Live captions unavailable: \(message)")
         }
         audio.start()
     }
@@ -284,7 +283,7 @@ final class ScreenRecorder {
 // MARK: - SCStream -> AVAssetWriter + keyframes
 
 /// Writes the video and picks keyframes. Mutable state is touched only on `sampleQueue`, except
-/// `annotationDirty` and `finished`, which are guarded by `stateLock`.
+/// `annotationDirty`, which is guarded by `stateLock`.
 final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let sampleQueue = DispatchQueue(label: "arrowclip.recorder.samples", qos: .userInitiated)
 
@@ -334,21 +333,15 @@ final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     func setCaption(_ text: String?) {
         sampleQueue.async { [self] in
-            stateLock.lock()
-            let isDone = finished
-            stateLock.unlock()
             // ScreenCaptureKit stamps frames with the host clock.
-            if !isDone { copy?.setCaption(text, at: CMClockGetTime(CMClockGetHostTimeClock())) }
+            if !finished { copy?.setCaption(text, at: CMClockGetTime(CMClockGetHostTimeClock())) }
         }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard sampleBuffer.isValid, CMSampleBufferDataIsReady(sampleBuffer) else { return }
 
-        stateLock.lock()
-        let isDone = finished
-        stateLock.unlock()
-        guard !isDone else { return }
+        guard !finished else { return }
 
         switch type {
         case .screen: handleVideoSample(sampleBuffer)
@@ -379,10 +372,8 @@ final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
             sessionStarted = true
         }
 
-        if videoInput.isReadyForMoreMediaData {
-            if videoInput.append(sampleBuffer) {
-                wroteVideo = true
-            }
+        if videoInput.isReadyForMoreMediaData, videoInput.append(sampleBuffer) {
+            wroteVideo = true
         }
         if let frame = CMSampleBufferGetImageBuffer(sampleBuffer) { copy?.append(frame, at: pts) }
 
@@ -410,9 +401,7 @@ final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
     func finish() async -> Finished {
         await withCheckedContinuation { cont in
             sampleQueue.async { [self] in
-                stateLock.lock()
                 finished = true
-                stateLock.unlock()
 
                 if sessionStarted {
                     videoInput.markAsFinished()
@@ -437,9 +426,7 @@ final class StreamFrameCollector: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     func cancel() {
         sampleQueue.async { [self] in
-            stateLock.lock()
             finished = true
-            stateLock.unlock()
             writer.cancelWriting()
             copy?.cancel()
         }

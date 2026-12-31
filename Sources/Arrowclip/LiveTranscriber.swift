@@ -14,7 +14,7 @@ final class LiveTranscriber {
     var onTranscript: ((String) -> Void)?
     /// Fired for partial/in-progress phrases so short recordings never miss the last spoken words on stop.
     var onVolatileTranscript: ((String) -> Void)?
-    var onStatus: ((String?) -> Void)?
+    var onStatus: ((String) -> Void)?
     private(set) var isRunning = false
 
     private var runTask: Task<Void, Never>?
@@ -29,7 +29,6 @@ final class LiveTranscriber {
         guard !isRunning else { return }
         isRunning = true
         audioStart = nil
-        onStatus?(nil)
 
         runTask = Task { [weak self] in
             guard let self else { return }
@@ -98,12 +97,8 @@ final class LiveTranscriber {
                 task.cancel()
                 group.cancelAll()
             }
-            task.cancel()
         }
-        legacyTask?.cancel()
-        legacyTask = nil
-        endLegacyWait?()
-        runTask = nil
+        stop()
     }
 
     private func cleanupEngine() {
@@ -131,41 +126,37 @@ final class LiveTranscriber {
         }
     }
 
+    private static func openMicrophone() throws -> (AVAudioEngine, AVAudioFormat) {
+        let engine = AVAudioEngine()
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw TranscriberError(errorDescription: "No active microphone input format")
+        }
+        return (engine, format)
+    }
+
     private func runSFSpeechRecognizer() async throws {
         guard await Self.requestSpeechRecognitionAccess() else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 10, userInfo: [
-                NSLocalizedDescriptionKey: "Grant Speech Recognition access to Arrowclip in System Settings"
-            ])
+            throw TranscriberError(errorDescription: "Grant Speech Recognition access to Arrowclip in System Settings")
         }
         guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
               recognizer.isAvailable else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 11, userInfo: [
-                NSLocalizedDescriptionKey: "SFSpeechRecognizer is unavailable"
-            ])
+            throw TranscriberError(errorDescription: "SFSpeechRecognizer is unavailable")
         }
 
         // Audio never leaves the Mac: without on-device support there are no captions.
         guard recognizer.supportsOnDeviceRecognition else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 12, userInfo: [
-                NSLocalizedDescriptionKey: "On-device speech recognition is not available for this language"
-            ])
+            throw TranscriberError(errorDescription: "On-device speech recognition is not available for this language")
         }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
         finishInput = { req.endAudio() }
 
-        let audioEngine = AVAudioEngine()
-        let inputNode = audioEngine.inputNode
-        let format = inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: "No active microphone input format"
-            ])
-        }
+        let (audioEngine, format) = try Self.openMicrophone()
         self.engine = audioEngine
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+        audioEngine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             req.append(buffer)
         }
         audioEngine.prepare()
@@ -174,7 +165,6 @@ final class LiveTranscriber {
         try audioEngine.start()
         Log.write("captions: live SFSpeechRecognizer started (on-device)")
 
-        let timed = onWords != nil
         let wait = OnceSignal()
         endLegacyWait = { wait.fire() }
         defer { endLegacyWait = nil }
@@ -183,9 +173,9 @@ final class LiveTranscriber {
                 wait.onFire { cont.resume() }
                 self.legacyTask = recognizer.recognitionTask(with: req) { [weak self] result, err in
                     let text = result?.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    let words = timed ? result?.bestTranscription.segments.map {
+                    let words = result?.bestTranscription.segments.map {
                         CaptionCue(start: $0.timestamp, end: $0.timestamp + $0.duration, text: $0.substring)
-                    } ?? [] : []
+                    } ?? []
                     let isFinal = result?.isFinal ?? false
                     let hasError = err != nil
                     Task { @MainActor [weak self] in
@@ -247,9 +237,7 @@ final class LiveTranscriber {
     @available(macOS 26, *)
     private func runSpeechAnalyzer() async throws {
         guard SpeechTranscriber.isAvailable else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "On-device SpeechTranscriber is unavailable on this Mac"
-            ])
+            throw TranscriberError(errorDescription: "On-device SpeechTranscriber is unavailable on this Mac")
         }
 
         let supported = await SpeechTranscriber.supportedLocales
@@ -262,16 +250,14 @@ final class LiveTranscriber {
         } else if let first = supported.first {
             locale = first
         } else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "No supported on-device speech locale found"
-            ])
+            throw TranscriberError(errorDescription: "No supported on-device speech locale found")
         }
 
         let transcriber = SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
             reportingOptions: [.volatileResults, .fastResults],
-            attributeOptions: onWords == nil ? [] : [.audioTimeRange]
+            attributeOptions: [.audioTimeRange]
         )
 
         let status = await AssetInventory.status(forModules: [transcriber])
@@ -280,20 +266,11 @@ final class LiveTranscriber {
                 Log.write("captions: downloading on-device speech model for \(locale.identifier)")
                 try await installRequest.downloadAndInstall()
             } else {
-                throw NSError(domain: "Arrowclip.LiveTranscriber", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "On-device speech model for \(locale.identifier) is not installed"
-                ])
+                throw TranscriberError(errorDescription: "On-device speech model for \(locale.identifier) is not installed")
             }
         }
 
-        let audioEngine = AVAudioEngine()
-        let inputNode = audioEngine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw NSError(domain: "Arrowclip.LiveTranscriber", code: 4, userInfo: [
-                NSLocalizedDescriptionKey: "No active microphone input format"
-            ])
-        }
+        let (audioEngine, inputFormat) = try Self.openMicrophone()
 
         let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) ?? inputFormat
         let converter: AVAudioConverter? = (targetFormat == inputFormat)
@@ -329,12 +306,10 @@ final class LiveTranscriber {
                     }
                     let isFinal = result.isFinal
                     self?.onWords?(words, isFinal)
-                    await MainActor.run {
-                        if isFinal {
-                            self?.onTranscript?(text)
-                        } else {
-                            self?.onVolatileTranscript?(text)
-                        }
+                    if isFinal {
+                        self?.onTranscript?(text)
+                    } else {
+                        self?.onVolatileTranscript?(text)
                     }
                 }
             } catch is CancellationError {
@@ -344,7 +319,7 @@ final class LiveTranscriber {
             }
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
+        audioEngine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
             guard let converted = Self.convertBuffer(buffer, using: converter, to: targetFormat) else { return }
             cont.yield(AnalyzerInput(buffer: converted))
         }
@@ -387,6 +362,10 @@ final class LiveTranscriber {
         return out
     }
     #endif
+}
+
+private struct TranscriberError: LocalizedError {
+    let errorDescription: String?
 }
 
 /// Runs a closure exactly once, whichever caller fires first.

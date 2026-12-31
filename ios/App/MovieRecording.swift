@@ -2,7 +2,6 @@ import AVFoundation
 
 /// One movie being written from live samples. Use only on the capture queue until `finish`.
 final class MovieRecording: @unchecked Sendable {
-    let url: URL
     private let writer: AVAssetWriter
     private let video: AVAssetWriterInput
     private let audio: AVAssetWriterInput?
@@ -16,10 +15,8 @@ final class MovieRecording: @unchecked Sendable {
     private var waitingAudio: [CMSampleBuffer] = []
 
     var duration: Double { started.map { (ended - $0).seconds } ?? 0 }
-    var failed: Bool { writer.status == .failed }
 
     init(url: URL, size: CGSize, captions: SpeechCaptions) throws {
-        self.url = url
         self.captions = captions
         (writer, video, audio) = try MovieWriter.make(url: url, width: Int(size.width), height: Int(size.height),
                                                       recordAudio: true, bitRate: 14_000_000, audioBitRate: 128_000, forSharing: false)

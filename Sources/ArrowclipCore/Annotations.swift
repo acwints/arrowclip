@@ -4,38 +4,18 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-public struct AnnotationColor: Equatable, Sendable {
-    public var red: CGFloat
-    public var green: CGFloat
-    public var blue: CGFloat
-    public var alpha: CGFloat
-
-    public init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat = 0.95) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
-    }
-
-    public static let coral = AnnotationColor(red: 0.98, green: 0.27, blue: 0.22)
-}
-
 /// An annotation on the recording canvas.
 public struct AnnotationStroke: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case freehand, rectangle, spotlight
     }
 
-    public var color: AnnotationColor
-    public var lineWidth: CGFloat
     public let kind: Kind
     /// Points in the drawing canvas's own coordinate space (AppKit: origin at the bottom-left of the display).
     /// For a rectangle or spotlight these are the two opposing corners.
     public var points: [CGPoint]
 
-    public init(color: AnnotationColor = .coral, lineWidth: CGFloat = 4.0, points: [CGPoint], kind: Kind = .freehand) {
-        self.color = color
-        self.lineWidth = lineWidth
+    public init(points: [CGPoint], kind: Kind = .freehand) {
         self.points = points
         self.kind = kind
     }
@@ -54,6 +34,9 @@ public struct AnnotationStroke: Equatable, Sendable {
 
 /// Drawing pen strokes, encoding frames, and building the keyframe contact sheet.
 public enum FrameImages {
+    private static let strokeColor = CGColor(srgbRed: 0.98, green: 0.27, blue: 0.22, alpha: 0.95)
+    private static let strokeWidth: CGFloat = 4
+
     /// Incomplete drags leave the most recent finished spotlight visible.
     public static func spotlightIndex(in strokes: [AnnotationStroke]) -> Int? {
         strokes.lastIndex { $0.kind == .spotlight && $0.isComplete }
@@ -79,12 +62,6 @@ public enum FrameImages {
         let spotlight = spotlightIndex(in: strokes)
         for (index, stroke) in strokes.enumerated() where !stroke.points.isEmpty {
             if stroke.kind == .spotlight, index != spotlight { continue }
-            let strokeColor = CGColor(
-                srgbRed: stroke.color.red,
-                green: stroke.color.green,
-                blue: stroke.color.blue,
-                alpha: stroke.color.alpha
-            )
             // Subtle dark halo behind strokes so annotations stay crisp on both light and dark UIs.
             drawStroke(stroke, in: ctx, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.28), extraWidth: 3.0)
             drawStroke(stroke, in: ctx, color: strokeColor, extraWidth: 0)
@@ -100,7 +77,7 @@ public enum FrameImages {
     ) {
         ctx.setStrokeColor(color)
         ctx.setFillColor(color)
-        ctx.setLineWidth(stroke.lineWidth + extraWidth)
+        ctx.setLineWidth(strokeWidth + extraWidth)
 
         if stroke.kind != .freehand {
             if let rect = stroke.rectangle { ctx.stroke(rect) }
@@ -109,7 +86,7 @@ public enum FrameImages {
 
         guard stroke.points.count >= 2 else {
             let p = stroke.points[0]
-            let r = (stroke.lineWidth + extraWidth) / 2
+            let r = (strokeWidth + extraWidth) / 2
             ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
             return
         }
@@ -121,9 +98,7 @@ public enum FrameImages {
             let mid = CGPoint(x: (prev.x + curr.x) / 2, y: (prev.y + curr.y) / 2)
             ctx.addQuadCurve(to: mid, control: prev)
         }
-        if let last = stroke.points.last {
-            ctx.addLine(to: last)
-        }
+        ctx.addLine(to: stroke.points[stroke.points.count - 1])
         ctx.strokePath()
     }
 

@@ -160,10 +160,6 @@ public struct RecordingStore: Sendable {
         return details.isKept || details.trimStart != nil || details.trimEnd != nil || details.creator != nil
     }
 
-    public var nextCaptureFormat: CaptureFormat {
-        recordings().first.flatMap { info(at: $0)?.captureFormat } ?? .wide
-    }
-
     /// Retains kept or trimmed recordings and the newest `keep` other finished recordings.
     /// Unfinished folders older than an hour are also cleaned up.
     public func prune(keep: Int = RecordingStore.keepLatest, protecting folders: [URL] = []) {

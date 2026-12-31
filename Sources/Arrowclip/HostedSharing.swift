@@ -223,7 +223,7 @@ final class HostedSharing: ObservableObject {
         let key = folder.lastPathComponent
         var failures = 0
         var conflicts = 0
-        if let poster = await HostedVideoPreview.read(file).poster { try? await api.uploadPoster(receipt.id, bytes: poster) }
+        if let poster = await HostedVideoPreview.poster(for: file) { try? await api.uploadPoster(receipt.id, bytes: poster) }
         while !Task.isCancelled {
             do {
                 guard FileManager.default.fileExists(atPath: file.path) else {

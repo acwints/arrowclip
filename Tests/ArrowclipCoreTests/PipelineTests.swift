@@ -7,12 +7,6 @@ final class KeyframeSelectorTests: XCTestCase {
         LumaThumbnail(pixels: [Float](repeating: value, count: LumaThumbnail.pixelCount))
     }
 
-    func testFirstFrameAlwaysKept() {
-        var s = KeyframeSelector<Int>()
-        s.offer(at: 0, thumb: thumb(0.2), annotated: false, frame: 0)
-        XCTAssertEqual(s.kept.map(\.frame), [0])
-    }
-
     func testUnchangedFramesNotKept() {
         var s = KeyframeSelector<Int>()
         s.offer(at: 0, thumb: thumb(0.2), annotated: false, frame: 0)
@@ -221,10 +215,5 @@ final class CapturePlanTests: XCTestCase {
         let size = VideoGeometry.size(points: CGSize(width: 100, height: 100), scale: 1)
         XCTAssertEqual(size.width, 320)
         XCTAssertEqual(size.height, 240)
-    }
-
-    func testAttemptOrder() {
-        XCTAssertEqual(CaptureAttempt.plan(micAuthorized: true), [.withStreamMic, .withoutStreamMic])
-        XCTAssertEqual(CaptureAttempt.plan(micAuthorized: false), [.withoutStreamMic])
     }
 }

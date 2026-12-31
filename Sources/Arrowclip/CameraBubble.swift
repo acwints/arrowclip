@@ -35,7 +35,7 @@ final class CameraBubble {
         let split = creatorLayout == .split
         let rect = split ? CreatorLayout.cameraRegion(in: captureFrame)
             : layout.cameraFrame(avoidingCaptions: showCaptions)
-        let win = BubblePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let win = OverlayPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.level = level
         win.isOpaque = false
         win.backgroundColor = .clear
@@ -216,7 +216,8 @@ private final class CameraFrameRenderer: NSObject, AVCaptureVideoDataOutputSampl
     }
 }
 
-private final class BubblePanel: NSPanel {
+/// A floating panel that never takes focus from the app being recorded.
+final class OverlayPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }

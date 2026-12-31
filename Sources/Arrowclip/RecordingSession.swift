@@ -68,10 +68,10 @@ final class RecordingSession {
 
     private let recorder = ScreenRecorder()
     private let camera = CameraBubble()
-    private var canvasPanel: LiveOverlayPanel?
-    private var spotlightPanel: LiveOverlayPanel?
-    private var hudPanel: LiveOverlayPanel?
-    private var framePanel: LiveOverlayPanel?
+    private var canvasPanel: OverlayPanel?
+    private var spotlightPanel: OverlayPanel?
+    private var hudPanel: OverlayPanel?
+    private var framePanel: OverlayPanel?
     private weak var canvasView: AnnotatorCanvasView?
     private var state: AnnotatorState?
 
@@ -275,7 +275,7 @@ final class RecordingSession {
         onIdle?()
     }
 
-    private static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
+    static func displayID(for screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
@@ -519,7 +519,7 @@ final class RecordingSession {
             width: hudW,
             height: hudH
         )
-        let hudWin = LiveOverlayPanel(
+        let hudWin = OverlayPanel(
             contentRect: hudRect,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -542,8 +542,8 @@ final class RecordingSession {
         startElapsedTimer()
     }
 
-    private func showDrawingOverlay(_ view: NSView, in frame: CGRect, levelOffset: Int) -> LiveOverlayPanel {
-        let panel = LiveOverlayPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+    private func showDrawingOverlay(_ view: NSView, in frame: CGRect, levelOffset: Int) -> OverlayPanel {
+        let panel = OverlayPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                      backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + levelOffset)
         panel.isOpaque = false
@@ -566,12 +566,8 @@ final class RecordingSession {
         let width = max(260, min(480, fitting.width + 20))
         let height = max(34, fitting.height + 8)
 
-        let frame: NSRect
-        if let sf = screen?.visibleFrame {
-            frame = NSRect(x: sf.midX - width / 2, y: sf.maxY - height - 24, width: width, height: height)
-        } else {
-            frame = NSRect(x: 400, y: 700, width: width, height: height)
-        }
+        let area = screen?.visibleFrame ?? .zero
+        let frame = NSRect(x: area.midX - width / 2, y: area.maxY - height - 24, width: width, height: height)
 
         let p = NSPanel(
             contentRect: frame,
@@ -713,13 +709,6 @@ private extension NSEvent.ModifierFlags {
         if relevant == .shift { return .freehand }
         return nil
     }
-}
-
-// MARK: - Non-activating floating panel (never steals focus from apps underneath)
-
-private final class LiveOverlayPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
 }
 
 // MARK: - Observable toolbar state
@@ -907,7 +896,6 @@ private struct AnnotatorHUDView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            // Live recording dot + timer + mic indicator
             HStack(spacing: 5) {
                 Circle()
                     .fill(Color.red)
@@ -922,7 +910,6 @@ private struct AnnotatorHUDView: View {
 
             Divider().frame(height: 14)
 
-            // Modifier drawing shortcuts and active state
             HStack(spacing: 4) {
                 Image(systemName: "scribble.variable")
                     .font(.system(size: 10.5, weight: .semibold))
@@ -939,7 +926,6 @@ private struct AnnotatorHUDView: View {
             .controlSize(.small)
             .help("Dim Outside the Next Rectangle")
 
-            // Undo & clear strokes
             HStack(spacing: 7) {
                 Button(action: onUndo) {
                     Image(systemName: "arrow.uturn.backward")

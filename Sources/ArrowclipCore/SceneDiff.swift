@@ -11,15 +11,8 @@ public struct LumaThumbnail: Equatable, Sendable {
     public let pixels: [Float]
 
     public init(pixels: [Float]) {
-        if pixels.count == Self.pixelCount {
-            self.pixels = pixels
-        } else {
-            var padded = [Float](repeating: 0, count: Self.pixelCount)
-            for i in 0..<min(pixels.count, Self.pixelCount) {
-                padded[i] = pixels[i]
-            }
-            self.pixels = padded
-        }
+        precondition(pixels.count == Self.pixelCount)
+        self.pixels = pixels
     }
 }
 
@@ -30,25 +23,6 @@ public struct LumaThumbnail: Equatable, Sendable {
 /// UI changes (new chat messages, tab switches, modals) across ≥4 blocks register cleanly.
 public enum SceneDiff {
     public static let defaultThreshold: Float = 0.045
-
-    public static func thumbnail(fromRGBA rgba: [UInt8], width: Int, height: Int) -> LumaThumbnail {
-        guard width > 0, height > 0, rgba.count >= width * height * 4 else {
-            return LumaThumbnail(pixels: [Float](repeating: 0, count: LumaThumbnail.pixelCount))
-        }
-        var out = [Float](repeating: 0, count: LumaThumbnail.pixelCount)
-        for y in 0..<LumaThumbnail.height {
-            let sy = min(((2 * y + 1) * height) / (2 * LumaThumbnail.height), height - 1)
-            for x in 0..<LumaThumbnail.width {
-                let sx = min(((2 * x + 1) * width) / (2 * LumaThumbnail.width), width - 1)
-                let offset = (sy * width + sx) * 4
-                let r = Float(rgba[offset])
-                let g = Float(rgba[offset + 1])
-                let b = Float(rgba[offset + 2])
-                out[y * LumaThumbnail.width + x] = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
-            }
-        }
-        return LumaThumbnail(pixels: out)
-    }
 
     public static func thumbnail(from image: CGImage) -> LumaThumbnail? {
         let w = LumaThumbnail.width
@@ -73,7 +47,9 @@ public enum SceneDiff {
             return true
         }
         guard drew else { return nil }
-        return thumbnail(fromRGBA: rgba, width: w, height: h)
+        return LumaThumbnail(pixels: stride(from: 0, to: rgba.count, by: 4).map { i in
+            (0.2126 * Float(rgba[i]) + 0.7152 * Float(rgba[i + 1]) + 0.0722 * Float(rgba[i + 2])) / 255.0
+        })
     }
 
     public static func globalDiff(from a: LumaThumbnail, to b: LumaThumbnail) -> Float {
@@ -114,11 +90,7 @@ public enum SceneDiff {
         return max(global, localized)
     }
 
-    public static func isSignificantChange(
-        from a: LumaThumbnail,
-        to b: LumaThumbnail,
-        threshold: Float = defaultThreshold
-    ) -> Bool {
-        transitionScore(from: a, to: b) >= threshold
+    public static func isSignificantChange(from a: LumaThumbnail, to b: LumaThumbnail) -> Bool {
+        transitionScore(from: a, to: b) >= defaultThreshold
     }
 }

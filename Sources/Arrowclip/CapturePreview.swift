@@ -119,7 +119,7 @@ final class CapturePreview: NSObject {
     func setFormat(_ newFormat: CaptureFormat) {
         guard !isClosed, format != newFormat else { return }
         format = newFormat
-        formats.selectedSegment = Self.segment(for: format)
+        formats.selectedSegment = CaptureFormat.allCases.firstIndex(of: format) ?? 0
         updateFrame()
         panel.makeFirstResponder(guide)
         onFormatChanged(format)
@@ -170,15 +170,12 @@ final class CapturePreview: NSObject {
 
     @objc private func formatChanged() {
         guard !isClosed else { return }
-        let selected = Self.format(for: formats.selectedSegment)
+        let selected = CaptureFormat.allCases[max(0, formats.selectedSegment)]
         guard selected != format else {
             panel.makeFirstResponder(guide)
             return
         }
-        format = selected
-        updateFrame()
-        panel.makeFirstResponder(guide)
-        onFormatChanged(format)
+        setFormat(selected)
     }
 
     private func move(to localPoint: CGPoint) {
@@ -228,7 +225,7 @@ final class CapturePreview: NSObject {
         }
         let local = captureFrame.offsetBy(dx: -screenArea.minX, dy: -screenArea.minY)
         guide.captureFrame = local
-        guide.mode = format == .custom ? .custom : (format == .portrait ? .portrait : .fixed)
+        guide.mode = format
         if !countdownBadge.isHidden { positionCountdownBadge() }
         if !hintBadge.isHidden { positionHintBadge() }
     }
@@ -265,7 +262,7 @@ final class CapturePreview: NSObject {
         for index in 0..<formats.segmentCount {
             formats.setWidth(82, forSegment: index)
         }
-        formats.selectedSegment = Self.segment(for: format)
+        formats.selectedSegment = CaptureFormat.allCases.firstIndex(of: format) ?? 0
         formats.target = self
         formats.action = #selector(formatChanged)
         startNow.target = self
@@ -329,22 +326,6 @@ final class CapturePreview: NSObject {
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
     }
-
-    private static func segment(for format: CaptureFormat) -> Int {
-        switch format {
-        case .wide: return 0
-        case .portrait: return 1
-        case .custom: return 2
-        }
-    }
-
-    private static func format(for segment: Int) -> CaptureFormat {
-        switch segment {
-        case 1: return .portrait
-        case 2: return .custom
-        default: return .wide
-        }
-    }
 }
 
 private final class CapturePreviewPanel: NSPanel {
@@ -357,8 +338,6 @@ private final class CapturePreviewPanel: NSPanel {
 }
 
 private final class CaptureGuideView: NSView {
-    enum Mode { case fixed, portrait, custom }
-
     private enum DragAction {
         case move(offset: CGPoint)
         case drawNew(anchor: CGPoint)
@@ -377,10 +356,10 @@ private final class CaptureGuideView: NSView {
     var captureFrame: CGRect = .zero {
         didSet { if captureFrame != oldValue { updateGuide() } }
     }
-    var mode: Mode = .fixed {
+    var mode = CaptureFormat.wide {
         didSet {
             switch mode {
-            case .fixed:
+            case .wide:
                 toolTip = nil
             case .portrait:
                 toolTip = "Drag the portrait frame or move it with the arrow keys."
@@ -416,27 +395,24 @@ private final class CaptureGuideView: NSView {
         ctx.setStrokeColor(NSColor.controlAccentColor.cgColor)
         ctx.stroke(captureFrame.insetBy(dx: 1, dy: 1))
 
-        do {
-            let layout = creatorLayout
-            ctx.saveGState()
-            if layout.usesCamera {
-                let bubble = CaptureOverlayLayout(frame: captureFrame, format: mode == .portrait ? .portrait : .wide)
-                let area = layout == .split ? CreatorLayout.cameraRegion(in: captureFrame)
-                    : bubble.cameraFrame(avoidingCaptions: true)
-                ctx.setFillColor(NSColor.black.withAlphaComponent(0.76).cgColor)
-                if layout == .split { ctx.fill(area) } else { ctx.fillEllipse(in: area) }
-                let camera = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)
-                camera?.draw(in: CGRect(x: area.midX - 14, y: area.midY - 10, width: 28, height: 20))
-            }
-            if mode == .portrait {
-                ctx.setLineWidth(1.5)
-                ctx.setLineDash(phase: 0, lengths: [6, 4])
-                ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.85).cgColor)
-                ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.cgColor)
-                ctx.stroke(CreatorLayout.safeRegion(in: captureFrame))
-            }
-            ctx.restoreGState()
+        ctx.saveGState()
+        if creatorLayout.usesCamera {
+            let bubble = CaptureOverlayLayout(frame: captureFrame, format: mode == .portrait ? .portrait : .wide)
+            let area = creatorLayout == .split ? CreatorLayout.cameraRegion(in: captureFrame)
+                : bubble.cameraFrame(avoidingCaptions: true)
+            ctx.setFillColor(NSColor.black.withAlphaComponent(0.76).cgColor)
+            if creatorLayout == .split { ctx.fill(area) } else { ctx.fillEllipse(in: area) }
+            let camera = NSImage(systemSymbolName: "video.fill", accessibilityDescription: nil)
+            camera?.draw(in: CGRect(x: area.midX - 14, y: area.midY - 10, width: 28, height: 20))
         }
+        if mode == .portrait {
+            ctx.setLineWidth(1.5)
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+            ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.85).cgColor)
+            ctx.setShadow(offset: .zero, blur: 2, color: NSColor.black.cgColor)
+            ctx.stroke(CreatorLayout.safeRegion(in: captureFrame))
+        }
+        ctx.restoreGState()
         if mode == .custom {
             drawHandles(in: ctx)
             drawDimensionPill()
@@ -497,7 +473,7 @@ private final class CaptureGuideView: NSView {
     override func resetCursorRects() {
         super.resetCursorRects()
         switch mode {
-        case .fixed:
+        case .wide:
             break
         case .portrait:
             addCursorRect(captureFrame, cursor: .openHand)
@@ -528,12 +504,12 @@ private final class CaptureGuideView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard mode != .fixed else { return }
+        guard mode != .wide else { return }
         let point = convert(event.locationInWindow, from: nil)
         window?.makeFirstResponder(self)
 
         switch mode {
-        case .fixed:
+        case .wide:
             return
         case .portrait:
             let offset = captureFrame.contains(point)
@@ -595,7 +571,7 @@ private final class CaptureGuideView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
-        guard mode != .fixed else { super.keyDown(with: event); return }
+        guard mode != .wide else { super.keyDown(with: event); return }
         let resize = mode == .custom && event.modifierFlags.contains(.shift)
         switch Int(event.keyCode) {
         case kVK_LeftArrow: adjust(dx: -12, dy: 0, resize: resize)

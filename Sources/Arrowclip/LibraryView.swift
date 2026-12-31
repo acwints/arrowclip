@@ -1,5 +1,3 @@
-// Hallmark · app · Arrowclip Ink · Mac Library and recording detail
-// The web workspace's poster grid opens a full-width player, with editing in a trailing inspector.
 import AVKit
 import ArrowclipCore
 import SwiftUI
@@ -22,12 +20,7 @@ struct LibraryView: View {
 
     private var results: [LibraryClip] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return model.clips.filter { clip in
-            switch filter {
-            case .kept where !clip.details.isKept: return false
-            default: return clip.matches(term)
-            }
-        }
+        return model.clips.filter { (filter == .all || $0.details.isKept) && $0.matches(term) }
     }
 
     var body: some View {

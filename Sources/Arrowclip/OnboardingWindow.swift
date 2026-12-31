@@ -165,7 +165,7 @@ private struct OnboardingView: View {
     private var screenRecordingRow: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                PermissionIcon(systemName: "rectangle.dashed.badge.record", granted: monitor.screenRecording, accent: Self.coral)
+                PermissionIcon(systemName: "rectangle.dashed.badge.record", granted: monitor.screenRecording)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("Screen Recording")
@@ -190,14 +190,12 @@ private struct OnboardingView: View {
                     Button("Open Settings") {
                         monitor.openSystemSettings(pane: "Privacy_ScreenCapture")
                     }
-                    .controlSize(.regular)
                 } else {
                     Button("Allow") {
                         monitor.requestScreenRecording()
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Self.coral)
-                    .controlSize(.regular)
                 }
             }
 
@@ -277,7 +275,6 @@ private struct OnboardingView: View {
             badge: "Recommended",
             description: "Records your voice and powers on-device live captions.",
             state: monitor.microphone,
-            accent: Self.coral,
             action: monitor.requestMicrophone
         )
     }
@@ -289,7 +286,6 @@ private struct OnboardingView: View {
             badge: "Optional",
             description: "Shows your webcam bubble in the corner of recordings.",
             state: monitor.camera,
-            accent: Self.coral,
             action: monitor.requestCamera
         )
     }
@@ -301,7 +297,6 @@ private struct OnboardingView: View {
             badge: "Optional",
             description: "Creates on-device live captions and transcripts.",
             state: monitor.speech,
-            accent: Self.coral,
             action: monitor.requestSpeech
         )
     }
@@ -351,12 +346,11 @@ private struct PermissionCard: View {
     let badge: String
     let description: String
     let state: PermissionState
-    let accent: Color
     let action: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            PermissionIcon(systemName: icon, granted: state == .granted, accent: accent)
+            PermissionIcon(systemName: icon, granted: state == .granted)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title)
@@ -380,10 +374,8 @@ private struct PermissionCard: View {
                 AllowedBadge()
             case .notDetermined:
                 Button("Allow", action: action)
-                    .controlSize(.regular)
             case .denied:
                 Button("Open Settings", action: action)
-                    .controlSize(.regular)
             }
         }
         .padding(14)
@@ -401,15 +393,14 @@ private struct PermissionCard: View {
 private struct PermissionIcon: View {
     let systemName: String
     let granted: Bool
-    let accent: Color
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(granted ? Color.green.opacity(0.14) : accent.opacity(0.12))
+                .fill(granted ? Color.green.opacity(0.14) : ArrowclipTheme.coral.opacity(0.12))
             Image(systemName: systemName)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(granted ? Color.green : accent)
+                .foregroundStyle(granted ? Color.green : ArrowclipTheme.coral)
         }
         .frame(width: 34, height: 34)
     }
